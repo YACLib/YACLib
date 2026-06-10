@@ -226,7 +226,7 @@ extern template class FutureBase<void, DefaultTrait>;
  * Use the \ref Promise to fulfill the \ref Future.
  */
 template <typename V, typename T>
-class YACLIB_TRIVIAL_ABI Future final : public FutureBase<V, T> {
+class YACLIB_TRIVIAL_ABI YACLIB_CORO_AWAIT_ELIDABLE Future final : public FutureBase<V, T> {
   using CoreType = detail::CoreType;
   using Base = FutureBase<V, T>;
 
@@ -260,7 +260,7 @@ extern template class Future<>;
  * Use the \ref Promise to fulfill the \ref Future.
  */
 template <typename V, typename T>
-class YACLIB_TRIVIAL_ABI FutureOn final : public FutureBase<V, T> {
+class YACLIB_TRIVIAL_ABI YACLIB_CORO_AWAIT_ELIDABLE FutureOn final : public FutureBase<V, T> {
   using CoreType = detail::CoreType;
   using Base = FutureBase<V, T>;
 
