@@ -1,3 +1,4 @@
+#include <fault/util.hpp>
 #include <yaclib/fault/detail/fiber/queue.hpp>
 
 namespace yaclib::detail::fiber {
@@ -5,6 +6,11 @@ namespace yaclib::detail::fiber {
 WaitStatus FiberQueue::Wait(NoTimeoutTag) {
   auto* fiber = fault::Scheduler::Current();
   _queue.PushBack(static_cast<BiNodeWaitQueue*>(fiber));
+
+  if (yaclib::detail::GetRandNumber(16) == 0) {
+    NotifyOne();
+  }
+
   fault::Scheduler::Suspend();
   return WaitStatus::Ready;
 }
