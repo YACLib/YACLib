@@ -18,6 +18,9 @@ struct InjectorGuard {
     injector->Disable();
   }
 
+  InjectorGuard(const InjectorGuard&) = delete;
+  InjectorGuard& operator=(const InjectorGuard&) = delete;
+
   ~InjectorGuard() {
     injector->Enable();
   }
@@ -29,10 +32,10 @@ TEST(FiberConditionVariable, notify_one) {
   bool ready = false;
   std::atomic<bool> waiting{false};
 
-  yaclib_std::thread t([&] {
-    std::unique_lock<yaclib_std::mutex> lock(mutex);
+  yaclib_std::thread t([&mutex, &waiting, &cv, &ready] {
+    std::unique_lock lock(mutex);
     waiting = true;
-    cv.wait(lock, [&] {
+    cv.wait(lock, [&ready] {
       return ready;
     });
   });
@@ -42,7 +45,7 @@ TEST(FiberConditionVariable, notify_one) {
   }
 
   {
-    std::unique_lock<yaclib_std::mutex> lock(mutex);
+    std::unique_lock lock(mutex);
     ready = true;
     cv.notify_one();
   }
@@ -59,12 +62,12 @@ TEST(FiberConditionVariable, spurious_wakeup) {
   bool ready = false;
   std::atomic<int> predicate_calls{0};
 
-  yaclib_std::thread t([&] {
-    std::unique_lock<yaclib_std::mutex> lock(mutex);
+  yaclib_std::thread t([&mutex, &cv, &ready, &predicate_calls] {
+    std::unique_lock lock(mutex);
 
     yaclib::SetSeed(6);
 
-    cv.wait(lock, [&] {
+    cv.wait(lock, [&ready, &predicate_calls] {
       ++predicate_calls;
       return ready;
     });
@@ -79,7 +82,7 @@ TEST(FiberConditionVariable, spurious_wakeup) {
   bool spurious_wakeup = predicate_calls.load() >= 2;
 
   {
-    std::unique_lock<yaclib_std::mutex> lock(mutex);
+    std::unique_lock lock(mutex);
     ready = true;
     cv.notify_one();
   }
