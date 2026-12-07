@@ -1,11 +1,10 @@
 
-#include <atomic>
-#include <chrono>
-
 #include <yaclib/fault/config.hpp>
 #include <yaclib/fault/inject.hpp>
 #include <yaclib/fault/injector.hpp>
 
+#include <atomic>
+#include <chrono>
 #include <yaclib_std/condition_variable>
 #include <yaclib_std/mutex>
 #include <yaclib_std/thread>
@@ -33,7 +32,9 @@ TEST(FiberConditionVariable, notify_one) {
   yaclib_std::thread t([&] {
     std::unique_lock<yaclib_std::mutex> lock(mutex);
     waiting = true;
-    cv.wait(lock, [&] { return ready; });
+    cv.wait(lock, [&] {
+      return ready;
+    });
   });
 
   while (!waiting.load()) {
@@ -69,11 +70,9 @@ TEST(FiberConditionVariable, spurious_wakeup) {
     });
   });
 
-  auto deadline =
-      std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
 
-  while (predicate_calls.load() < 2 &&
-         std::chrono::steady_clock::now() < deadline) {
+  while (predicate_calls.load() < 2 && std::chrono::steady_clock::now() < deadline) {
     yaclib_std::this_thread::yield();
   }
 

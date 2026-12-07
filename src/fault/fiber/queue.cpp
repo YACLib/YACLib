@@ -1,4 +1,5 @@
 #include <fault/util.hpp>
+
 #include <yaclib/fault/detail/fiber/queue.hpp>
 
 namespace yaclib::detail::fiber {
