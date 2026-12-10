@@ -10,7 +10,8 @@ read -ra packages <<<"$PACKAGES"
 apt-get install -yq --no-install-recommends ca-certificates curl ninja-build "${packages[@]}"
 
 archive="cmake-$cmake_version-linux-x86_64.tar.gz"
-curl -fsSL -o "/tmp/$archive" "https://github.com/Kitware/CMake/releases/download/v$cmake_version/$archive"
+curl --proto '=https' --tlsv1.2 -fsSL -o "/tmp/$archive" \
+	"https://github.com/Kitware/CMake/releases/download/v$cmake_version/$archive"
 echo "$cmake_sha256  /tmp/$archive" | sha256sum -c -
 tar xzf "/tmp/$archive" -C /opt
 export PATH="/opt/${archive%.tar.gz}/bin:$PATH"

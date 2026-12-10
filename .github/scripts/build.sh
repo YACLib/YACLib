@@ -33,7 +33,7 @@ for standard in $standards; do
 		args+=(-DCMAKE_CXX_COMPILER="$CXX")
 	fi
 	if [[ "${STDLIB:-}" == libc++ ]]; then
-		args+=(-DCMAKE_CXX_FLAGS=-stdlib=libc++ "-DCMAKE_EXE_LINKER_FLAGS=-stdlib=libc++ -lc++abi")
+		args+=(-DCMAKE_CXX_FLAGS=-stdlib=libc++ -DCMAKE_CXX_STANDARD_LIBRARIES=-lc++abi)
 	fi
 	cmake "${args[@]}" ${extra[@]+"${extra[@]}"}
 	cmake --build "$dir" --config "$build_type" --parallel

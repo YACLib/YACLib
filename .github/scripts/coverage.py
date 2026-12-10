@@ -139,6 +139,7 @@ def parse_mcdc(text):
 def changed_lines(base):
     lines = defaultdict(set)
     try:
+        base = run("git", "rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}").strip()
         merge_base = run("git", "merge-base", base, "HEAD").strip()
         diff = run("git", "diff", "-U0", "--no-renames", "--diff-filter=AM", merge_base, "HEAD")
     except subprocess.CalledProcessError:

@@ -177,15 +177,15 @@ jobs:
     timeout-minutes: 60
     defaults:
       run:
-        shell: msys2 {0}
+        shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
     env:
+      MSYSTEM: UCRT64
+      CHERE_INVOKING: 1
       CXX: g++
       STANDARDS: 17 26
     steps:
       - uses: actions/checkout@v7
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+      - name: Install
+        run: pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
       - name: Build and test
         run: .github/scripts/build.sh

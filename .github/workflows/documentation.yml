@@ -20,13 +20,13 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Build
-        uses: mattnotmitt/doxygen-action@v1.12
+        uses: mattnotmitt/doxygen-action@b84fe17600245bb5db3d6c247cc274ea98c15a3b # v1.12
         with:
           doxyfile-path: ./doc/doxygen/Doxyfile
           working-directory: .
 
       - name: Deploy to gh-pages
-        uses: peaceiris/actions-gh-pages@v4
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./doc/html/
