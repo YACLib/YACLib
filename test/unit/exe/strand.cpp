@@ -302,7 +302,7 @@ TEST(NonBlockingExecute, Simple) {
 
   yaclib_std::this_thread::sleep_for(500ms);
 
-  test::util::StopWatch stop_watch;
+  test::util::StopWatch<> stop_watch;
   Submit(*strand, [] {
   });
   EXPECT_LE(stop_watch.Elapsed(), 100ms);

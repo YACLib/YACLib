@@ -302,7 +302,7 @@ TYPED_TEST(AsyncSuite, UnlockHereBehaviour) {
     co_return{};
   };
 
-  util::StopWatch sw;
+  util::StopWatch<> sw;
   if constexpr (!TestFixture::kIsTask) {
     futures[0] = coro1();
   } else {
@@ -369,7 +369,7 @@ TYPED_TEST(AsyncSuite, UnlockOnBehaviour) {
     co_return{};
   };
 
-  util::StopWatch sw;
+  util::StopWatch<> sw;
   if constexpr (!TestFixture::kIsTask) {
     futures[0] = coro1();
   } else {

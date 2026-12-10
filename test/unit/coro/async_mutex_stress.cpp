@@ -21,7 +21,7 @@ void Stress1(const std::size_t coros, test::util::Duration dur) {
   yaclib::Mutex<> m;
   std::vector<yaclib::Future<>> futures(coros);
   std::uint64_t cs = 0;
-  test::util::StopWatch sw;
+  test::util::StopWatch<> sw;
 
   auto coro = [&]() -> yaclib::Future<> {
     co_await On(tp);
@@ -50,7 +50,7 @@ void Stress2(const std::size_t coros, test::util::Duration dur) {
   yaclib::Mutex<> m;
   std::vector<yaclib::Future<>> futures(coros);
   std::uint64_t cs = 0;
-  test::util::StopWatch sw;
+  test::util::StopWatch<> sw;
 
   auto coro = [&]() -> yaclib::Future<> {
     co_await On(tp);

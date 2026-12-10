@@ -15,6 +15,9 @@ template <typename Core, FailPolicy F>
 using ContainerElem = std::conditional_t<F == FailPolicy::FirstFail, wrap_void_t<typename Core::Value>,
                                          typename Core::Trait::template Result<typename Core::Value>>;
 
+template <typename Future, FailPolicy F>
+using FutureElem = ContainerElem<typename Future::Core, F>;
+
 template <FailPolicy F = FailPolicy::FirstFail, typename... Futures,
           typename = std::enable_if_t<(... && is_combinator_input_v<Futures>)>>
 YACLIB_INLINE auto WhenAll(Futures... futures) {
@@ -32,7 +35,7 @@ YACLIB_INLINE auto WhenAll(Futures... futures) {
       return when::When<when::All, F, OutputValue, OutputTrait>(std::move(futures)...);
     }
   } else {
-    using OutputValue = std::tuple<ContainerElem<typename Futures::Core, F>...>;
+    using OutputValue = std::tuple<FutureElem<Futures, F>...>;
     return when::When<when::AllTuple, F, OutputValue, OutputTrait>(std::move(futures)...);
   }
 }

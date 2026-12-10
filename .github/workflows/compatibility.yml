@@ -147,11 +147,11 @@ jobs:
           - name: msvc
             os: windows-2025
             cmake_args: -A x64
-            standards: 17 26
+            standards: 17 23
           - name: msvc win32
             os: windows-2025
             cmake_args: -A Win32
-            standards: 17 26
+            standards: 17 23
             slowdown: 5
           - name: clang-cl
             os: windows-2025

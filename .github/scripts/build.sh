@@ -30,7 +30,8 @@ for standard in $standards; do
 		args+=(-G "$generator")
 	fi
 	if [[ -n "${CXX:-}" ]]; then
-		args+=(-DCMAKE_CXX_COMPILER="$CXX")
+		cc=${CXX/clang++/clang}
+		args+=(-DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_C_COMPILER="${cc/g++/gcc}")
 	fi
 	if [[ "${STDLIB:-}" == libc++ ]]; then
 		args+=(-DCMAKE_CXX_FLAGS=-stdlib=libc++ -DCMAKE_CXX_STANDARD_LIBRARIES=-lc++abi)

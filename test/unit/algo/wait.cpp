@@ -39,7 +39,7 @@ void TestJustWorks() {
   yaclib::FairThreadPool tp{1};
   auto [f, p] = yaclib::MakeContract<>();
 
-  test::util::StopWatch timer;
+  test::util::StopWatch<> timer;
 
   Submit(tp, [p = std::move(p)]() mutable {
     yaclib_std::this_thread::sleep_for(150ms * YACLIB_CI_SLOWDOWN);
@@ -102,7 +102,7 @@ void TestMultiThreaded() {
       return i;
     });
   }
-  test::util::StopWatch timer;
+  test::util::StopWatch<> timer;
   if constexpr (kPolicy == WaitPolicy::Endless) {
     Wait(fs[0], fs[1], fs[2], fs[3]);
     EXPECT_LE(timer.Elapsed(), 100ms * YACLIB_CI_SLOWDOWN);
@@ -189,7 +189,7 @@ TEST(WaitFor, Diff) {
       return i;
     });
   }
-  test::util::StopWatch timer;
+  test::util::StopWatch<> timer;
   bool ready = WaitFor(100ms * YACLIB_CI_SLOWDOWN, std::begin(fs), std::end(fs));
   EXPECT_FALSE(ready);
   EXPECT_LE(timer.Elapsed(), 150ms * YACLIB_CI_SLOWDOWN);

@@ -224,7 +224,7 @@ TEST(AwaitGroup, BlockingWait) {
     co_return{};
   };
 
-  util::StopWatch sw;
+  util::StopWatch<> sw;
 
   auto waiter_future = waiter();
   std::vector<yaclib::Future<>> worker_futures(kWorkers);

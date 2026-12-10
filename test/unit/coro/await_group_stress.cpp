@@ -23,7 +23,7 @@ namespace {
 using namespace std::chrono_literals;
 void Stress1(const std::size_t kWaiters, const std::size_t kWorkers, test::util::Duration dur) {
   yaclib::FairThreadPool tp;
-  util::StopWatch sw;
+  util::StopWatch<> sw;
   while (sw.Elapsed() < dur) {
     yaclib::WaitGroup<> wg;
 
@@ -125,7 +125,7 @@ void Stress2(util::Duration duration) {
 
   std::size_t iter = 0;
 
-  util::StopWatch sw;
+  util::StopWatch<> sw;
   while (sw.Elapsed() < duration) {
     ++iter;
 
