@@ -346,6 +346,17 @@ struct Return<V, T, Func, 4> final {
   using Type = invoke_t<Func, Unit>;
 };
 
+template <typename AsyncRet>
+constexpr AsyncType GetAsyncType() noexcept {
+  if constexpr (is_future_base_v<AsyncRet> || is_task_v<AsyncRet>) {
+    return AsyncType::Unique;
+  } else if constexpr (is_shared_future_base_v<AsyncRet>) {
+    return AsyncType::Shared;
+  } else {
+    return AsyncType::None;
+  }
+}
+
 template <CoreType CoreT, typename Arg, typename T, typename Func>
 auto* MakeCore(Func&& f) {
   static_assert(!IsRun(CoreT) || std::is_void_v<Arg>, "It makes no sense to receive some value in first pipeline step");
@@ -354,15 +365,7 @@ auto* MakeCore(Func&& f) {
                 "It makes no sense to return some value in Detach, since no one will be able to use it");
   using Ret0 = typename T::template Value<async_value_t<task_value_t<AsyncRet>>>;
   using Ret = std::conditional_t<std::is_same_v<Ret0, Unit>, void, Ret0>;
-  constexpr AsyncType kAsync = [] {
-    if constexpr (is_future_base_v<AsyncRet> || is_task_v<AsyncRet>) {
-      return AsyncType::Unique;
-    } else if constexpr (is_shared_future_base_v<AsyncRet>) {
-      return AsyncType::Shared;
-    } else {
-      return AsyncType::None;
-    }
-  }();
+  constexpr AsyncType kAsync = GetAsyncType<AsyncRet>();
   // TODO(MBkkt) Think about inline/detach optimization
   using Core = detail::Core<Ret, Arg, T, Func&&, CoreT, kAsync>;
   if constexpr (IsToShared(CoreT)) {

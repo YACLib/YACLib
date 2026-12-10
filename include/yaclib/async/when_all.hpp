@@ -15,9 +15,6 @@ template <typename Core, FailPolicy F>
 using ContainerElem = std::conditional_t<F == FailPolicy::FirstFail, wrap_void_t<typename Core::Value>,
                                          typename Core::Trait::template Result<typename Core::Value>>;
 
-template <typename Future, FailPolicy F>
-using FutureElem = ContainerElem<typename Future::Core, F>;
-
 template <FailPolicy F = FailPolicy::FirstFail, typename... Futures,
           typename = std::enable_if_t<(... && is_combinator_input_v<Futures>)>>
 YACLIB_INLINE auto WhenAll(Futures... futures) {
@@ -27,7 +24,8 @@ YACLIB_INLINE auto WhenAll(Futures... futures) {
   using Value = typename Head::Value;
   using OutputTrait = typename Head::Trait;
 
-  if constexpr ((... && std::is_same_v<Value, typename Futures::Core::Value>)) {
+  constexpr bool kSameValue = (... && std::is_same_v<Value, typename Futures::Core::Value>);
+  if constexpr (kSameValue) {
     if constexpr (std::is_same_v<Value, void> && F != FailPolicy::None) {
       return when::When<when::Join, F, void, OutputTrait>(std::move(futures)...);
     } else {
@@ -35,7 +33,7 @@ YACLIB_INLINE auto WhenAll(Futures... futures) {
       return when::When<when::All, F, OutputValue, OutputTrait>(std::move(futures)...);
     }
   } else {
-    using OutputValue = std::tuple<FutureElem<Futures, F>...>;
+    using OutputValue = std::tuple<ContainerElem<typename Futures::Core, F>...>;
     return when::When<when::AllTuple, F, OutputValue, OutputTrait>(std::move(futures)...);
   }
 }
