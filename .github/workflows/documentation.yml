@@ -1,21 +1,26 @@
 name: Documentation
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
 
 jobs:
-  # TODO(MBkkt) Use our own script instead of github action, same as in /.githooks
-
   main:
-    runs-on: ubuntu-24.04
-
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build
-        uses: mattnotmitt/doxygen-action@v1.9.8
+        uses: mattnotmitt/doxygen-action@v1.12
         with:
           doxyfile-path: ./doc/doxygen/Doxyfile
           working-directory: .

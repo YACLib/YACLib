@@ -1,0 +1,37 @@
+name: pre-commit
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  pre-commit:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      PRE_COMMIT_VERSION: 4.7.0
+    steps:
+      - uses: actions/checkout@v7
+      - name: Python version
+        id: python
+        run: echo "version=$(python3 -c 'import platform; print(platform.python_version())')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/pre-commit
+            ~/.cache/pre-commit-venv
+          key: pre-commit-${{ runner.os }}-${{ runner.arch }}-python${{ steps.python.outputs.version }}-${{ env.PRE_COMMIT_VERSION }}-${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: Run the hooks
+        run: |
+          venv=~/.cache/pre-commit-venv
+          "$venv/bin/pre-commit" --version 2>/dev/null ||
+            { python3 -m venv --clear "$venv" && "$venv/bin/pip" install -q "pre-commit==$PRE_COMMIT_VERSION"; }
+          "$venv/bin/pre-commit" run --all-files --show-diff-on-failure --color=always

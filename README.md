@@ -9,18 +9,15 @@ https://raw.githubusercontent.com/YACLib/YACLib/main/LICENSE)
 https://app.fossa.com/api/projects/git%2Bgithub.com%2FYACLib%2FYACLib.svg?type=shield)](
 https://app.fossa.com/projects/git%2Bgithub.com%2FYACLib%2FYACLib)
 
-[![Linux](
-https://github.com/YACLib/YACLib/actions/workflows/linux.yml/badge.svg?branch=main)](
-https://github.com/YACLib/YACLib/actions/workflows/linux.yml)
-[![macOS](
-https://github.com/YACLib/YACLib/actions/workflows/macos.yml/badge.svg?branch=main)](
-https://github.com/YACLib/YACLib/actions/workflows/macos.yml)
-[![Windows](
-https://github.com/YACLib/YACLib/actions/workflows/windows.yml/badge.svg?branch=main)](
-https://github.com/YACLib/YACLib/actions/workflows/windows.yml)
+[![Coverage](
+https://github.com/YACLib/YACLib/actions/workflows/coverage.yml/badge.svg?branch=main)](
+https://github.com/YACLib/YACLib/actions/workflows/coverage.yml)
 [![Sanitizers](
-https://github.com/YACLib/YACLib/actions/workflows/sanitizer.yml/badge.svg?branch=main)](
-https://github.com/YACLib/YACLib/actions/workflows/sanitizer.yml)
+https://github.com/YACLib/YACLib/actions/workflows/sanitizers.yml/badge.svg?branch=main)](
+https://github.com/YACLib/YACLib/actions/workflows/sanitizers.yml)
+[![Compatibility](
+https://github.com/YACLib/YACLib/actions/workflows/compatibility.yml/badge.svg?branch=main)](
+https://github.com/YACLib/YACLib/actions/workflows/compatibility.yml)
 
 [![Test coverage: coveralls](
 https://coveralls.io/repos/github/YACLib/YACLib/badge.svg?branch=main)](
@@ -29,7 +26,7 @@ https://coveralls.io/github/YACLib/YACLib?branch=main)
 https://codecov.io/gh/YACLib/YACLib/branch/main/graph/badge.svg)](
 https://codecov.io/gh/YACLib/YACLib)
 
-<!-- 
+<!--
 Codacy doesn't work for some reason
 [![Codacy Badge](
 https://app.codacy.com/project/badge/Grade/4113686840a645a8950abdf1197611bd)](
@@ -153,7 +150,7 @@ so you can combine some async operation without allocation.
 
 ```cpp
 auto task = yaclib::Schedule(tp1, [] {
-  return 1; 
+  return 1;
 }).Then([] (int x) {
   return x * 2;
 });
@@ -200,7 +197,7 @@ for (std::size_t i = 0; i < 100; ++i) {
 }
 ```
 
-This is much more efficient than a mutex because 
+This is much more efficient than a mutex because
 1. don't block the threadpool thread.
 1. we execute critical sections in batches (the idea is known as flat-combining).
 
@@ -302,8 +299,8 @@ auto future = yaclib::Run(tp_output, [] {
   return yaclib::Run(tp_compute, [] { return 42; });
 }).Then(/*tp_compute*/ [](int result) {
   result *= 13;
-  return yaclib::Run(tp_output, [result] { 
-    std::cout << "Result = " << result << std::endl; 
+  return yaclib::Run(tp_output, [result] {
+    std::cout << "Result = " << result << std::endl;
   });
 });
 ```
@@ -467,14 +464,26 @@ We test following configurations:
 
 👌 - manually tested
 
-| Compiler\OS | Linux | Windows   | macOS | Android |
-|-------------|-------|-----------|-------|---------|
-| GCC         | ✅ 7+  | 👌 MinGW  | ✅ 7+  | 👌      |
-| Clang       | ✅ 8+  | ✅ ClangCL | ✅ 8+  | 👌      |
-| AppleClang  | —     | —         | ✅ 12+ | —       |
-| MSVC        | —     | ✅ 14.20+  | —     | —       |
+| Compiler\OS | Linux | Windows    | macOS       | Android |
+|-------------|-------|------------|-------------|---------|
+| GCC         | ✅ 7+  | ✅ MinGW    | —           | 👌      |
+| Clang       | ✅ 5+  | ✅ ClangCL  | —           | 👌      |
+| AppleClang  | —     | —          | ✅ Xcode 16+ | —       |
+| MSVC        | —     | ✅ 2019+    | —           | —       |
 
-MinGW works in CI early, check [this](https://github.com/YACLib/YACLib/issues/190).
+Clang is tested with libstdc++ from 5 and with libc++ from 6.
+C++20 coroutines are tested from GCC 10, Clang 11 with libc++, MSVC 2019 and Xcode 16.
+
+CI has three workflows:
+
+* Coverage, on every pull request: the newest Clang with libc++ and the newest C++ standard with coroutines runs every
+  test on Linux with each fault injection backend and reports line, branch and MC/DC coverage.
+* Sanitizers: the newest Clang runs every test under ASan, UBSan and LSan, and under TSan, with each fault injection
+  backend, in Debug and RelWithDebInfo, on Linux amd64 and arm64.
+* Compatibility: the oldest compiler of each family, the first one with coroutines and the newest one build and run
+  the tests in C++17 and in the newest standard they support.
+
+Sanitizers and compatibility run when a pull request gets an assignee, on its later pushes and on main.
 
 ## Releases
 
@@ -484,10 +493,8 @@ YACLib follows the [Abseil Live at Head philosophy](https://abseil.io/about/phil
 So we recommend using the latest commit in the main branch in your projects.
 
 This is safe because we suggest compiling YACLib from source,
-and each commit in main goes through dozens of test runs in various configurations.
-Our test coverage is 100%, to simplify, we run tests on the cartesian product of possible configurations:
-
-`os x compiler x stdlib x sanitizer x fault injection backend`
+and each commit in main goes through the CI described in [Requirements](#requirements):
+sanitizers with every fault injection backend on the newest compiler, and the supported compilers from the oldest one.
 
 However, we realize this philosophy doesn't work for every project,
 so we also provide [Releases](https://github.com/YACLib/YACLib/releases).

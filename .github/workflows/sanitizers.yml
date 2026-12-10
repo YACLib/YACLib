@@ -1,0 +1,67 @@
+name: Sanitizers
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**.cpp'
+      - '**.hpp'
+      - '**.hpp.in'
+      - '**.cmake'
+      - '**/CMakeLists.txt'
+      - 'include/yaclib_std/**'
+      - '.github/scripts/**'
+      - '.github/workflows/sanitizers.yml'
+  pull_request:
+    types: [assigned, synchronize, reopened]
+    paths:
+      - '**.cpp'
+      - '**.hpp'
+      - '**.hpp.in'
+      - '**.cmake'
+      - '**/CMakeLists.txt'
+      - 'include/yaclib_std/**'
+      - '.github/scripts/**'
+      - '.github/workflows/sanitizers.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event_name != 'pull_request' || github.event.pull_request.assignee != null
+    name: ${{ matrix.sanitizer }} ${{ matrix.fault }} ${{ matrix.build_type }} ${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        sanitizer: [ASAN, TSAN]
+        fault: [OFF, THREAD, FIBER]
+        build_type: [Debug, RelWithDebInfo]
+        exclude:
+          - sanitizer: TSAN
+            fault: FIBER
+    env:
+      CXX: clang++-23
+      STDLIB: libc++
+      STANDARDS: 26
+      BUILD_TYPE: ${{ matrix.build_type }}
+      FLAGS: ${{ matrix.sanitizer == 'ASAN' && 'ASAN;UBSAN' || 'TSAN' }}
+      FAULT: ${{ matrix.fault }}
+      ASAN_OPTIONS: >-
+        detect_leaks=1:check_initialization_order=1:strict_init_order=1:strict_string_checks=1:detect_stack_use_after_return=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      TSAN_OPTIONS: halt_on_error=1:history_size=2:io_sync=0:detect_deadlocks=1:second_deadlock_stack=1
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install LLVM
+        run: .github/scripts/install-llvm.sh 23
+      - name: Build and test
+        run: .github/scripts/build.sh
