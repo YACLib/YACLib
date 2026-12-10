@@ -13,14 +13,7 @@ namespace detail {
 
 template <typename V = Unit, typename T = DefaultTrait, typename Func>
 YACLIB_INLINE auto Run(IExecutor& e, Func&& f) {
-  auto* core = [&] {
-    if constexpr (std::is_same_v<V, Unit>) {
-      static constexpr auto CoreT = CoreType::Run | CoreType::Call | CoreType::ToUnique;
-      return MakeCore<CoreT, void, T>(std::forward<Func>(f));
-    } else {
-      return MakeUnique<PromiseCore<V, T, Func&&, false>>(std::forward<Func>(f)).Release();
-    }
-  }();
+  auto* core = MakeRunCore<V, T, false>(std::forward<Func>(f));
   e.IncRef();
   core->_executor.Reset(NoRefTag{}, &e);
   e.Submit(*core);
@@ -30,14 +23,7 @@ YACLIB_INLINE auto Run(IExecutor& e, Func&& f) {
 
 template <typename V = Unit, typename T = DefaultTrait, typename Func>
 YACLIB_INLINE auto RunShared(IExecutor& e, Func&& f) {
-  auto* core = [&] {
-    if constexpr (std::is_same_v<V, Unit>) {
-      static constexpr auto CoreT = CoreType::Run | CoreType::Call | CoreType::ToShared;
-      return MakeCore<CoreT, void, T>(std::forward<Func>(f));
-    } else {
-      return MakeShared<PromiseCore<V, T, Func&&, true>>(detail::kSharedRefWithFuture, std::forward<Func>(f)).Release();
-    }
-  }();
+  auto* core = MakeRunCore<V, T, true>(std::forward<Func>(f));
   e.IncRef();
   core->_executor.Reset(NoRefTag{}, &e);
   e.Submit(*core);

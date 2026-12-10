@@ -1,5 +1,6 @@
 #pragma once
 
+#include <yaclib/algo/detail/core.hpp>
 #include <yaclib/algo/detail/func_core.hpp>
 #include <yaclib/algo/detail/shared_core.hpp>
 #include <yaclib/algo/detail/unique_core.hpp>
@@ -52,5 +53,17 @@ class PromiseCore : public std::conditional_t<Shared, SharedCore<V, T>, UniqueCo
     Loop(this, this->template SetResult<false>());
   }
 };
+
+template <typename V, typename T, bool Shared, typename Func>
+YACLIB_INLINE auto* MakeRunCore(Func&& f) {
+  if constexpr (std::is_same_v<V, Unit>) {
+    constexpr auto CoreT = CoreType::Run | CoreType::Call | (Shared ? CoreType::ToShared : CoreType::ToUnique);
+    return MakeCore<CoreT, void, T>(std::forward<Func>(f));
+  } else if constexpr (Shared) {
+    return MakeShared<PromiseCore<V, T, Func&&, true>>(kSharedRefWithFuture, std::forward<Func>(f)).Release();
+  } else {
+    return MakeUnique<PromiseCore<V, T, Func&&, false>>(std::forward<Func>(f)).Release();
+  }
+}
 
 }  // namespace yaclib::detail
