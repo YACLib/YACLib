@@ -3,7 +3,7 @@ name: Compatibility
 on:
   push:
     branches: [main]
-    paths:
+    paths: &paths
       - '**.cpp'
       - '**.hpp'
       - '**.hpp.in'
@@ -14,15 +14,7 @@ on:
       - '.github/workflows/compatibility.yml'
   pull_request:
     types: [assigned, synchronize, reopened]
-    paths:
-      - '**.cpp'
-      - '**.hpp'
-      - '**.hpp.in'
-      - '**.cmake'
-      - '**/CMakeLists.txt'
-      - 'include/yaclib_std/**'
-      - '.github/scripts/**'
-      - '.github/workflows/compatibility.yml'
+    paths: *paths
   workflow_dispatch:
 
 concurrency:
