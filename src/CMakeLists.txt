@@ -52,8 +52,7 @@ target_link_libraries(yaclib PUBLIC Threads::Threads)
 target_include_directories(
     yaclib
     PUBLIC ${YACLIB_SOURCE_DIR}/include
-    PUBLIC
-        ${YACLIB_BINARY_DIR}/include # for config.hpp
+    PUBLIC ${YACLIB_BINARY_DIR}/include # for config.hpp
     PRIVATE ${YACLIB_SOURCE_DIR}/src
 )
 
