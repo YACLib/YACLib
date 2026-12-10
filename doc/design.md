@@ -68,7 +68,7 @@ suitable for concurrent task execution, which is more common in production.
 
 This library is a newer and well-written alternative to OpenMP, but it is very big and has a difficult API for
 concurrent task execution. Also,
-some [code](https://github.com/oneapi-src/oneTBB/blob/master/include/oneapi/tbb/spin_mutex.h#L71) of this library does
+some [code](https://github.com/uxlfoundation/oneTBB/blob/8827ea7d1dbe31539450d6dce90e531cb2bc177d/include/oneapi/tbb/spin_mutex.h#L71) of this library does
 not optimally use the C++ memory model and cache coherence protocol.
 
 ### Boost.Asio
