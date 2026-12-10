@@ -2,11 +2,14 @@
 #include <util/time.hpp>
 #include <util/when_suite.hpp>
 
+#include <yaclib/async/contract.hpp>
 #include <yaclib/async/make.hpp>
 #include <yaclib/coro/await.hpp>
 #include <yaclib/coro/await_inline.hpp>
 #include <yaclib/coro/await_on.hpp>
 #include <yaclib/coro/await_sticky.hpp>
+#include <yaclib/coro/on.hpp>
+#include <yaclib/exe/manual.hpp>
 #include <yaclib/runtime/fair_thread_pool.hpp>
 
 #include <yaclib_std/iterator>
@@ -355,6 +358,72 @@ TEST(AwaitSticky, BeginEnd) {
   };
 
   auto f = coro();
+  EXPECT_EQ(std::move(f).Get().Value(), yaclib::Unit{});
+}
+
+TEST(AwaitSticky, PendingResumesOnItsExecutor) {
+  yaclib::ManualExecutor e;
+  auto contract = yaclib::MakeContract<int>();
+  bool resumed = false;
+  auto coro = [&]() -> yaclib::Future<> {
+    co_await yaclib::On(e);
+    co_await AwaitSticky(contract.first);
+    resumed = true;
+    co_return{};
+  };
+
+  auto f = coro();
+  EXPECT_EQ(e.Drain(), 1);
+  std::move(contract.second).Set(1);
+  EXPECT_FALSE(resumed);
+  EXPECT_EQ(e.Drain(), 1);
+  EXPECT_TRUE(resumed);
+  EXPECT_EQ(std::move(f).Get().Value(), yaclib::Unit{});
+}
+
+TEST(AwaitSticky, PendingCoroutineResumesOnItsExecutor) {
+  yaclib::ManualExecutor e;
+  auto contract = yaclib::MakeContract<int>();
+  auto inner = [&]() -> yaclib::Future<int> {
+    co_return co_await std::move(contract.first);
+  };
+  bool resumed = false;
+  auto outer = [&]() -> yaclib::Future<int> {
+    co_await yaclib::On(e);
+    auto f = inner();
+    co_await AwaitSticky(f);
+    resumed = true;
+    co_return std::move(f).Touch().Value() + 1;
+  };
+
+  auto f = outer();
+  EXPECT_EQ(e.Drain(), 1);
+  std::move(contract.second).Set(41);
+  EXPECT_FALSE(resumed);
+  EXPECT_EQ(e.Drain(), 1);
+  EXPECT_TRUE(resumed);
+  EXPECT_EQ(std::move(f).Get().Value(), 42);
+}
+
+TEST(AwaitSticky, PendingManyResumeOnItsExecutor) {
+  yaclib::ManualExecutor e;
+  auto first = yaclib::MakeContract<int>();
+  auto second = yaclib::MakeContract<int>();
+  bool resumed = false;
+  auto coro = [&]() -> yaclib::Future<> {
+    co_await yaclib::On(e);
+    co_await AwaitSticky(first.first, second.first);
+    resumed = true;
+    co_return{};
+  };
+
+  auto f = coro();
+  EXPECT_EQ(e.Drain(), 1);
+  std::move(first.second).Set(1);
+  std::move(second.second).Set(2);
+  EXPECT_FALSE(resumed);
+  EXPECT_EQ(e.Drain(), 1);
+  EXPECT_TRUE(resumed);
   EXPECT_EQ(std::move(f).Get().Value(), yaclib::Unit{});
 }
 

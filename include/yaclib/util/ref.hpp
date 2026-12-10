@@ -26,10 +26,10 @@ class IRef {
   // The base implementations are ok only if the object
   // is not actually reference counted
   // If you need GetRef() then you must implement it all
-  virtual std::size_t GetRef() noexcept {  // LCOV_EXCL_LINE
-    YACLIB_PURE_VIRTUAL();                 // LCOV_EXCL_LINE
-    return -1;                             // LCOV_EXCL_LINE
-  }  // LCOV_EXCL_LINE
+  virtual std::size_t GetRef() noexcept {
+    YACLIB_PURE_VIRTUAL();
+    return -1;
+  }
 
   virtual ~IRef() noexcept = default;
 };

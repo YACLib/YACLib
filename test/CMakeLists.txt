@@ -75,6 +75,7 @@ set(YACLIB_EXAMPLE_SOURCES
 set(YACLIB_UNIT_SOURCES
     unit/async/connect
     unit/async/core_size
+    unit/util/intrusive_list
     unit/util/intrusive_ptr
     unit/util/result
     unit/exe/task

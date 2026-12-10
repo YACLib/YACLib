@@ -57,7 +57,7 @@ TEST(AwaitGroup, JustWorks2) {
     EXPECT_EQ(current1, &tp1);
     co_await wg.AwaitSticky();
     auto* current2 = &co_await yaclib::CurrentExecutor();
-    EXPECT_EQ(current1, &tp1);
+    EXPECT_EQ(current2, &tp1);
     co_return{};
   };
   auto coro2 = [&]() -> yaclib::Future<> {
@@ -69,8 +69,9 @@ TEST(AwaitGroup, JustWorks2) {
     co_return{};
   };
 
-  coro1().Detach();
-  coro2().Detach();
+  auto f1 = coro1();
+  auto f2 = coro2();
+  yaclib::Wait(f1, f2);
 
   tp1.HardStop();
   tp1.Wait();
@@ -100,6 +101,26 @@ TEST(AwaitEvent, JustCall) {
 
   tp.HardStop();
   tp.Wait();
+}
+
+TEST(AwaitEvent, StickyResumesOnItsExecutor) {
+  yaclib::ManualExecutor e;
+  yaclib::OneShotEvent event;
+  bool resumed = false;
+  auto coro = [&]() -> yaclib::Future<> {
+    co_await On(e);
+    co_await event.AwaitSticky();
+    resumed = true;
+    co_return{};
+  };
+
+  auto f = coro();
+  EXPECT_EQ(e.Drain(), 1);
+  event.Set();
+  EXPECT_FALSE(resumed);
+  EXPECT_EQ(e.Drain(), 1);
+  EXPECT_TRUE(resumed);
+  EXPECT_EQ(std::move(f).Get().Value(), yaclib::Unit{});
 }
 
 TEST(AwaitGroup, OneWaiter) {

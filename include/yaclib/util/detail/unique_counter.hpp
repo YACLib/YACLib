@@ -1,5 +1,6 @@
 #pragma once
 
+#include <yaclib/log.hpp>
 #include <yaclib/util/detail/default_deleter.hpp>
 
 #include <atomic>
@@ -17,9 +18,9 @@ struct OneCounter : CounterBase {
     return false;
   }
 
-  // compiler remove this call from code
-  void Add(std::size_t) noexcept {  // LCOV_EXCL_LINE
-  }  // LCOV_EXCL_LINE
+  void Add(std::size_t) noexcept {
+    YACLIB_PURE_VIRTUAL();
+  }
 
   void Sub(std::size_t) noexcept {
     Deleter::Delete(*this);

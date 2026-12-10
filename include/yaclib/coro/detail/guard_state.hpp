@@ -20,15 +20,6 @@ class GuardState {
     other._state &= kMask;
   }
 
-  GuardState& operator=(GuardState&& other) noexcept {
-    Swap(other);
-    return *this;
-  }
-
-  void Swap(GuardState& other) noexcept {
-    std::swap(_state, other._state);
-  }
-
   void* Ptr() const {
     return reinterpret_cast<void*>(_state & kMask);
   }

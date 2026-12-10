@@ -48,6 +48,11 @@ TEST(Result, DefaultIsStop) {
   }
 }
 
+TEST(Result, TraitIsStop) {
+  EXPECT_TRUE(yaclib::ResultTrait::IsStop(yaclib::StopPtr()));
+  EXPECT_FALSE(yaclib::ResultTrait::IsStop(std::make_exception_ptr(std::runtime_error{"error"})));
+}
+
 TEST(Result, StopTag) {
   yaclib::Result<int> result{yaclib::StopTag{}};
   EXPECT_FALSE(result);
@@ -104,6 +109,8 @@ TEST(Result, CopyMoveTransitions) {
   EXPECT_TRUE(result);
   EXPECT_EQ(std::as_const(result).Value(), "value");
   result = error;  // value -> error
+  EXPECT_FALSE(result);
+  result = error;  // error -> error
   EXPECT_FALSE(result);
   result = std::move(value);  // error -> value
   EXPECT_TRUE(result);
