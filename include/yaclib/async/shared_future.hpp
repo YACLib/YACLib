@@ -120,7 +120,7 @@ class SharedFutureBase {
 extern template class SharedFutureBase<void, DefaultTrait>;
 
 template <typename V, typename T>
-class SharedFuture final : public SharedFutureBase<V, T> {
+class YACLIB_CORO_AWAIT_ELIDABLE SharedFuture final : public SharedFutureBase<V, T> {
   using CoreType = detail::CoreType;
   using Base = SharedFutureBase<V, T>;
 

@@ -1,10 +1,12 @@
-#include <yaclib/async/future.hpp>
 #include <yaclib/coro/await.hpp>
 #include <yaclib/coro/future.hpp>
+#include <yaclib/coro/shared_future.hpp>
+#include <yaclib/coro/task.hpp>
 
 #include <atomic>
 #include <cstdlib>
 #include <new>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -39,23 +41,71 @@ void operator delete(void* ptr, std::size_t) noexcept {
 namespace test {
 namespace {
 
-yaclib::Future<int> Callee() {
+template <typename Func>
+std::size_t Allocations(Func&& func) {
+  const auto before = gAllocations.load(std::memory_order_relaxed);
+  std::forward<Func>(func)();
+  return gAllocations.load(std::memory_order_relaxed) - before;
+}
+
+yaclib::Future<int> FutureValue() {
   co_return 42;
 }
 
-yaclib::Future<int> Caller() {
-  co_return co_await Callee() + 1;
+yaclib::Future<int> AwaitFuture() {
+  co_return co_await FutureValue() + 1;
 }
 
-TEST(CoroElide, AwaitedCalleeLivesInCallerFrame) {
+yaclib::Task<int> TaskValue() {
+  co_return 42;
+}
+
+yaclib::Task<int> AwaitTask() {
+  co_return co_await TaskValue() + 1;
+}
+
+yaclib::SharedFuture<int> SharedFutureValue() {
+  co_return 42;
+}
+
+yaclib::Future<int> AwaitSharedFuture() {
+  co_return co_await SharedFutureValue() + 1;
+}
+
+TEST(CoroElide, AwaitedFuture) {
 #ifndef TEST_CORO_ELIDES
   GTEST_SKIP();
 #endif
-  const auto before = gAllocations.load(std::memory_order_relaxed);
-  auto f = Caller();
-  const auto allocations = gAllocations.load(std::memory_order_relaxed) - before;
-  EXPECT_EQ(std::move(f).Get().Value(), 43);
-  EXPECT_EQ(allocations, 1);
+  EXPECT_EQ(Allocations([] {
+              EXPECT_EQ(AwaitFuture().Get().Value(), 43);
+            }),
+            Allocations([] {
+              EXPECT_EQ(FutureValue().Get().Value(), 42);
+            }));
+}
+
+TEST(CoroElide, AwaitedTask) {
+#ifndef TEST_CORO_ELIDES
+  GTEST_SKIP();
+#endif
+  EXPECT_EQ(Allocations([] {
+              EXPECT_EQ(AwaitTask().Get().Value(), 43);
+            }),
+            Allocations([] {
+              EXPECT_EQ(TaskValue().Get().Value(), 42);
+            }));
+}
+
+TEST(CoroElide, AwaitedSharedFuture) {
+#ifndef TEST_CORO_ELIDES
+  GTEST_SKIP();
+#endif
+  EXPECT_EQ(Allocations([] {
+              EXPECT_EQ(AwaitSharedFuture().Get().Value(), 43);
+            }),
+            Allocations([] {
+              EXPECT_EQ(FutureValue().Get().Value(), 42);
+            }));
 }
 
 }  // namespace
