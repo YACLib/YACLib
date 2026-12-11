@@ -670,6 +670,29 @@ TEST(Coro, AwaitKeepsAwaitedFutureExecutor) {
   tp.Wait();
 }
 
+TEST(Coro, AwaitManyKeepsAwaitedFutureExecutors) {
+  yaclib::FairThreadPool tp{1};
+  yaclib::ManualExecutor m;
+  auto [f1, p1] = yaclib::MakeContractOn<int>(tp);
+  auto [f2, p2] = yaclib::MakeContractOn<int>(tp);
+  auto coro = [](yaclib::ManualExecutor& m, yaclib::FutureOn<int>& f1, yaclib::FutureOn<int>& f2) -> yaclib::Future<> {
+    co_await yaclib::On(m);
+    co_await yaclib::Await(f1, f2);
+  };
+  auto done = coro(m, f1, f2);
+  EXPECT_EQ(m.Drain(), std::size_t{1});
+  std::move(p1).Set(1);
+  std::move(p2).Set(2);
+  ASSERT_TRUE(done.Ready());
+  auto g = std::move(f2).Then([](int x) {
+    return x + 1;
+  });
+  EXPECT_EQ(m.Drain(), std::size_t{0});
+  EXPECT_EQ(std::move(g).Get().Value(), 3);
+  tp.Stop();
+  tp.Wait();
+}
+
 TEST(Coro, FutureUnwrapping) {
   yaclib::ManualExecutor e;
   auto coro = [&](int x) -> yaclib::Future<int> {
