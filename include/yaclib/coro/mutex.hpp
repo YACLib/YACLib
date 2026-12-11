@@ -75,7 +75,8 @@ struct MutexImpl {
     YACLIB_TRANSFER(next.Curr());
   }
 
-  [[nodiscard]] auto AwaitUnlockOn(BaseCore& curr, IExecutor& executor) noexcept {
+  template <typename E>
+  [[nodiscard]] auto AwaitUnlockOn(BaseCore& curr, E& executor) noexcept {
     // executor for current coroutine resume
     auto curr_executor = std::exchange(curr._executor, &executor);
     YACLIB_ASSERT(curr_executor != nullptr);
@@ -166,10 +167,10 @@ class [[nodiscard]] UnlockAwaiter final {
   M& _mutex;
 };
 
-template <typename M>
+template <typename M, typename E>
 class [[nodiscard]] UnlockOnAwaiter final {
  public:
-  explicit UnlockOnAwaiter(M& m, IExecutor& e) noexcept : _mutex{m}, _executor{e} {
+  explicit UnlockOnAwaiter(M& m, E& e) noexcept : _mutex{m}, _executor{e} {
   }
 
   constexpr bool await_ready() noexcept {
@@ -186,7 +187,7 @@ class [[nodiscard]] UnlockOnAwaiter final {
 
  private:
   M& _mutex;
-  IExecutor& _executor;
+  E& _executor;
 };
 
 }  // namespace detail
@@ -274,8 +275,9 @@ class Mutex final : protected detail::MutexImpl<FIFO, Batching> {
    *
    * \param e executor which will be used for code after unlock
    */
-  auto UnlockOn(IExecutor& e) noexcept {
-    return detail::UnlockOnAwaiter<Base>{*this, e};
+  template <typename E>
+  auto UnlockOn(E& e) noexcept {
+    return detail::UnlockOnAwaiter<Base, E>{*this, e};
   }
 
   /**
