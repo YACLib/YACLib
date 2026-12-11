@@ -17,6 +17,7 @@
 #include <yaclib/runtime/fair_thread_pool.hpp>
 
 #include <array>
+#include <memory>
 #include <utility>
 #include <yaclib_std/thread>
 
@@ -86,6 +87,35 @@ TYPED_TEST(AsyncSuite, JustWorksCoAwait) {
 }
 
 constexpr std::string_view kSetString = "aaa-aaa-aaa-aaa-aaa-aaa-aaa-aaa-aaa-aaa-aaa";
+
+TEST(SharedFuture, TwoCoroutinesAwaitOneShared) {
+  auto [sf, sp] = yaclib::MakeSharedContract<int>();
+  auto coro = [](yaclib::SharedFuture<int> shared) -> yaclib::Future<int> {
+    co_return co_await shared;
+  };
+  auto f1 = coro(sf);
+  auto f2 = coro(sf);
+  EXPECT_FALSE(f1.Ready());
+  EXPECT_FALSE(f2.Ready());
+  std::move(sp).Set(21);
+  EXPECT_EQ(std::move(f1).Get().Value(), 21);
+  EXPECT_EQ(std::move(f2).Get().Value(), 21);
+}
+
+TEST(SharedFuture, TwoCoroutinesWaitOneShared) {
+  auto [sf, sp] = yaclib::MakeSharedContract<int>();
+  auto coro = [](yaclib::SharedFuture<int> shared) -> yaclib::Future<int> {
+    co_await yaclib::Await(shared);
+    co_return 1;
+  };
+  auto f1 = coro(sf);
+  auto f2 = coro(sf);
+  EXPECT_FALSE(f1.Ready());
+  EXPECT_FALSE(f2.Ready());
+  std::move(sp).Set(21);
+  EXPECT_EQ(std::move(f1).Get().Value(), 1);
+  EXPECT_EQ(std::move(f2).Get().Value(), 1);
+}
 
 TEST(SharedFuture, JustWorksCoAwaitShared) {
   yaclib::FairThreadPool tp;
@@ -528,6 +558,32 @@ TEST(CoroTask, Check) {
     co_return std::as_const(task).Touch();
   };
   EXPECT_EQ(coro().Get().Ok(), 10);
+}
+
+TEST(CoroTask, DropAwaitedCoroutine) {
+  std::weak_ptr<int> weak;
+  auto coro = [&]() -> yaclib::Task<> {
+    auto task = []() -> yaclib::Task<std::shared_ptr<int>> {
+      co_return std::make_shared<int>(1);
+    }();
+    co_await Await(task);
+    weak = std::as_const(task).Touch().Ok();
+  };
+  EXPECT_TRUE(coro().Get());
+  EXPECT_TRUE(weak.expired());
+}
+
+TEST(CoroTask, DropAwaitedThen) {
+  std::weak_ptr<int> weak;
+  auto coro = [&]() -> yaclib::Task<> {
+    auto task = yaclib::MakeTask().Then([] {
+      return std::make_shared<int>(1);
+    });
+    co_await Await(task);
+    weak = std::as_const(task).Touch().Ok();
+  };
+  EXPECT_TRUE(coro().Get());
+  EXPECT_TRUE(weak.expired());
 }
 
 TEST(CoroTask, CheckCoAwait) {
