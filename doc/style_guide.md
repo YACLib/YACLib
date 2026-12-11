@@ -2,7 +2,8 @@
 
 ## Formatting
 
-You can use our git hooks, see [githooks](../.githooks) for detail.
+Formatting and lint checks run with [pre-commit](https://pre-commit.com), the same hooks as CI:
+`pre-commit run --all-files`, or `pre-commit install` to run them on every commit.
 
 Only additions here (see .clang-format). See .clang-tidy for naming convention.
 

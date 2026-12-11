@@ -55,6 +55,56 @@ TEST(SharedMutex, Simple) {
   std::ignore = Simple().Get();
 }
 
+TEST(SharedMutex, QueuedWriters) {
+  yaclib::SharedMutex<> m;
+  ASSERT_TRUE(m.TryLockShared());
+  int writers = 0;
+  auto writer = [&]() -> yaclib::Future<> {
+    co_await m.Lock();
+    ++writers;
+    m.UnlockHere();
+    co_return{};
+  };
+  auto first = writer();
+  auto second = writer();
+  auto third = writer();
+  EXPECT_EQ(writers, 0);
+  m.UnlockHereShared();
+  EXPECT_EQ(writers, 3);
+  EXPECT_TRUE(first.Ready());
+  EXPECT_TRUE(second.Ready());
+  EXPECT_TRUE(third.Ready());
+}
+
+TEST(SharedMutex, ReadersAndQueuedWriters) {
+  yaclib::SharedMutex<> m;
+  ASSERT_TRUE(m.TryLock());
+  int readers = 0;
+  int writers = 0;
+  auto reader = [&]() -> yaclib::Future<> {
+    co_await m.LockShared();
+    ++readers;
+    m.UnlockHereShared();
+    co_return{};
+  };
+  auto writer = [&]() -> yaclib::Future<> {
+    co_await m.Lock();
+    ++writers;
+    m.UnlockHere();
+    co_return{};
+  };
+  auto r = reader();
+  auto w1 = writer();
+  auto w2 = writer();
+  EXPECT_EQ(readers + writers, 0);
+  m.UnlockHere();
+  EXPECT_EQ(readers, 1);
+  EXPECT_EQ(writers, 2);
+  EXPECT_TRUE(r.Ready());
+  EXPECT_TRUE(w1.Ready());
+  EXPECT_TRUE(w2.Ready());
+}
+
 yaclib::Task<int> ParallelReader(yaclib::SharedMutex<>& m, yaclib_std::atomic_size_t& counter, volatile const int& x) {
   auto guard = co_await m.GuardShared();
   counter.fetch_add(2, std::memory_order_relaxed);

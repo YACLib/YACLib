@@ -11,8 +11,12 @@
 #include <yaclib/exe/submit.hpp>
 #include <yaclib/runtime/fair_thread_pool.hpp>
 
+#include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
+#include <yaclib_std/atomic>
+#include <yaclib_std/thread>
 
 #include <gtest/gtest.h>
 
@@ -298,6 +302,22 @@ TEST(SharedFuture, FutureToSharedConcurrent) {
 
   tp.SoftStop();
   tp.Wait();
+}
+
+TEST(SharedFuture, LastHolderMovesAfterConcurrentReader) {
+  auto [sf, sp] = yaclib::MakeSharedContract<std::string>();
+  std::move(sp).Set(std::string{kSetString});
+  yaclib_std::atomic_bool released{false};
+  yaclib_std::thread reader{[copy = sf, &released]() mutable {
+    EXPECT_EQ(std::as_const(copy).Get().Value(), kSetString);
+    std::move(copy).Detach();
+    released.store(true, std::memory_order_relaxed);
+  }};
+  while (!released.load(std::memory_order_relaxed)) {
+    yaclib_std::this_thread::yield();
+  }
+  EXPECT_EQ(std::move(sf).Get().Value(), kSetString);
+  reader.join();
 }
 
 static int copy_ctor{0};

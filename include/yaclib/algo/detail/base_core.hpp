@@ -37,11 +37,11 @@ class BaseCore : public InlineCore {
     }
   }
 
-#if YACLIB_CORO != 0                                                      // Compiler inline this call in tests
-  [[nodiscard]] virtual yaclib_std::coroutine_handle<> Curr() noexcept {  // LCOV_EXCL_LINE
-    YACLIB_PURE_VIRTUAL();                                                // LCOV_EXCL_LINE
-    return {};                                                            // LCOV_EXCL_LINE
-  }  // LCOV_EXCL_LINE
+#if YACLIB_CORO != 0
+  [[nodiscard]] virtual yaclib_std::coroutine_handle<> Curr() noexcept {
+    YACLIB_PURE_VIRTUAL();
+    return {};
+  }
 #endif
 
   IExecutorPtr _executor{NoRefTag{}, &MakeInline()};

@@ -186,6 +186,12 @@ TEST(StatusOrTrait, RunThenRecovery) {
   tp.Wait();
 }
 
+TEST(StatusOrTrait, NonStdException) {
+  auto result = Trait::MakeResult<int>(std::make_exception_ptr(42));
+  EXPECT_EQ(result.status().code(), absl::StatusCode::kUnknown);
+  EXPECT_EQ(result.status().message(), "unknown exception");
+}
+
 TEST(StatusOrTrait, MakeFutureError) {
   auto f = yaclib::MakeFuture<int, Trait>(absl::InvalidArgumentError("bad argument"));
   EXPECT_TRUE(f.Ready());

@@ -120,6 +120,10 @@ TEST(ExpectedTrait, Accessors) {
   EXPECT_FALSE(Trait::Ok(stop));
   EXPECT_TRUE(Trait::IsStop(Trait::GetError(std::as_const(stop))));
   EXPECT_THROW(std::ignore = Trait::Get(std::move(stop)), std::bad_expected_access<Error>);
+
+  auto unit = Trait::MakeResult<void>(yaclib::Unit{});
+  EXPECT_TRUE(Trait::Ok(unit));
+  EXPECT_EQ(Trait::GetValue(std::move(unit)), yaclib::Unit{});
 }
 
 TEST(ExpectedTrait, IsStop) {

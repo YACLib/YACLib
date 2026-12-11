@@ -1,0 +1,183 @@
+name: Compatibility
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - '**.cpp'
+      - '**.hpp'
+      - '**.hpp.in'
+      - '**.cmake'
+      - '**/CMakeLists.txt'
+      - 'include/yaclib_std/**'
+      - '.github/scripts/**'
+      - '.github/workflows/compatibility.yml'
+  pull_request:
+    types: [assigned, synchronize, reopened]
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    if: github.event_name != 'pull_request' || github.event.pull_request.assignee != null
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: gcc-7
+            image: ubuntu:18.04
+            packages: g++-7
+            cxx: g++-7
+            standards: 17
+          - name: gcc-10
+            image: ubuntu:20.04
+            packages: g++-10
+            cxx: g++-10
+            standards: 17 20
+          - name: gcc-16
+            packages: g++-16
+            cxx: g++-16
+            standards: 17 26
+          - name: clang-5 libstdc++
+            image: ubuntu:18.04
+            packages: clang-5.0 g++
+            cxx: clang++-5.0
+            standards: 17
+          - name: clang-6 libc++
+            image: ubuntu:18.04
+            packages: clang-6.0 libc++-dev libc++abi-dev
+            cxx: clang++-6.0
+            stdlib: libc++
+            standards: 17
+          - name: clang-11 libc++
+            image: ubuntu:20.04
+            packages: clang-11 libc++-11-dev libc++abi-11-dev
+            cxx: clang++-11
+            stdlib: libc++
+            standards: 17 20
+          - name: clang-23 libstdc++
+            llvm: 23
+            packages: g++-16
+            cxx: clang++-23
+            standards: 17 26
+    env:
+      PACKAGES: ${{ matrix.packages }}
+      CXX: ${{ matrix.cxx }}
+      STDLIB: ${{ matrix.stdlib }}
+      STANDARDS: ${{ matrix.standards }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and test in ${{ matrix.image }}
+        if: matrix.image
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e PACKAGES -e CXX -e STDLIB -e STANDARDS \
+            "${{ matrix.image }}" .github/scripts/container.sh
+      - name: Install
+        if: '!matrix.image'
+        run: |
+          sudo apt-get update -q
+          read -ra packages <<<"${{ matrix.packages }}"
+          sudo apt-get install -yq --no-install-recommends "${packages[@]}"
+          if [[ -n "${{ matrix.llvm }}" ]]; then
+            .github/scripts/install-llvm.sh "${{ matrix.llvm }}"
+          fi
+      - name: Build and test
+        if: '!matrix.image'
+        run: .github/scripts/build.sh
+
+  macos:
+    if: github.event_name != 'pull_request' || github.event.pull_request.assignee != null
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: apple-clang xcode-16.0
+            os: macos-15
+            xcode: '16.0'
+            standards: 17 20
+          - name: apple-clang xcode-latest
+            os: macos-26
+            standards: 17 26
+    env:
+      CXX: clang++
+      STANDARDS: ${{ matrix.standards }}
+      SLOWDOWN: 8
+    steps:
+      - uses: actions/checkout@v7
+      - name: Select Xcode ${{ matrix.xcode }}
+        if: matrix.xcode
+        run: sudo xcode-select -s "/Applications/Xcode_${{ matrix.xcode }}.app"
+      - name: Build and test
+        run: .github/scripts/build.sh
+
+  windows:
+    if: github.event_name != 'pull_request' || github.event.pull_request.assignee != null
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: msvc-2019
+            os: windows-2022
+            cmake_args: -A x64 -T v142
+            standards: 17 20
+          - name: msvc
+            os: windows-2025
+            cmake_args: -A x64
+            standards: 17 23
+          - name: msvc win32
+            os: windows-2025
+            cmake_args: -A Win32
+            standards: 17 23
+            slowdown: 5
+          - name: clang-cl
+            os: windows-2025
+            cmake_args: -A x64 -T ClangCL
+            standards: 17 26
+    defaults:
+      run:
+        shell: bash
+    env:
+      GENERATOR: ''
+      CMAKE_ARGS: ${{ matrix.cmake_args }}
+      STANDARDS: ${{ matrix.standards }}
+      SLOWDOWN: ${{ matrix.slowdown || 1 }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and test
+        run: .github/scripts/build.sh
+
+  mingw:
+    if: github.event_name != 'pull_request' || github.event.pull_request.assignee != null
+    name: mingw gcc
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
+    env:
+      MSYSTEM: UCRT64
+      CHERE_INVOKING: 1
+      CXX: g++
+      STANDARDS: 17 26
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install
+        run: pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+      - name: Build and test
+        run: .github/scripts/build.sh

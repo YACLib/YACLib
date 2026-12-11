@@ -58,7 +58,7 @@ bool WaitRange(Event& event, const Timeout& timeout, Range&& range, std::size_t 
     // We know we have `wait_count - reset_count` Results, but we must wait until event was not used by cores
   }
   event.Wait(token);
-  return reset_count == 0;  // LCOV_EXCL_LINE lcov won't parse it
+  return reset_count == 0;
 }
 
 template <typename Event, typename Timeout, typename... Handles>

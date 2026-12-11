@@ -7,14 +7,7 @@ namespace detail {
 
 template <typename V, typename T, typename Func>
 YACLIB_INLINE auto Schedule(IExecutor& e, Func&& f) {
-  auto* core = [&] {
-    if constexpr (std::is_same_v<V, Unit>) {
-      constexpr auto CoreT = CoreType::Run | CoreType::Call | CoreType::ToUnique;
-      return MakeCore<CoreT, void, T>(std::forward<Func>(f));
-    } else {
-      return MakeUnique<PromiseCore<V, T, Func&&, false>>(std::forward<Func>(f)).Release();
-    }
-  }();
+  auto* core = MakeRunCore<V, T, false>(std::forward<Func>(f));
   e.IncRef();
   core->_executor.Reset(NoRefTag{}, &e);
   using ResultCoreT = typename std::remove_reference_t<decltype(*core)>::Base;

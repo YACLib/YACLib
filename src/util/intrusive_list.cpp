@@ -6,8 +6,8 @@
 namespace yaclib::detail {
 
 List::List(List&& other) noexcept {
-  if (this == &other || other.Empty()) {
-    return;  // TODO(MBkkt) Remove if
+  if (other.Empty()) {
+    return;
   }
   _head.next = std::exchange(other._head.next, nullptr);
   _tail = std::exchange(other._tail, &other._head);

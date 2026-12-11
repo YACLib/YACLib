@@ -50,7 +50,11 @@ struct MutexImpl {
   }
 
   [[nodiscard]] YACLIB_INLINE bool BatchingPossible() const noexcept {
-    return Batching && _receiver != nullptr;
+    if constexpr (Batching) {
+      return _receiver != nullptr;
+    } else {
+      return false;
+    }
   }
 
   void UnlockHereAwait() noexcept {

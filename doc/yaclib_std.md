@@ -1,6 +1,6 @@
 ## Fault injection
 
-Inspired mainly by https://gitlab.com/Lipovsky/twist (mostly we rewrote it to achieve our goals), and also: 
+Inspired mainly by https://gitlab.com/Lipovsky/twist (mostly we rewrote it to achieve our goals), and also:
 * https://github.com/ClickHouse/ClickHouse/blob/master/src/Common/ThreadFuzzer.h
 * https://github.com/dvyukov/relacy
 * https://github.com/apple/foundationdb/tree/main/flow
@@ -8,11 +8,11 @@ Inspired mainly by https://gitlab.com/Lipovsky/twist (mostly we rewrote it to ac
 
 #### Options
 
-* `YACLIB_FAULT=OFF`: 
-  
+* `YACLIB_FAULT=OFF`:
+
   Just using for `::std` primitives
 
-* `YACLIB_FAULT=THREAD`: 
+* `YACLIB_FAULT=THREAD`:
 
   Thin wrappers for `::std` primitives with fault injection calls (sleep_for, yield etc.) in some of the methods
 
@@ -40,4 +40,3 @@ Inspired mainly by https://gitlab.com/Lipovsky/twist (mostly we rewrote it to ac
 * `FIBER` backend adopted to easily run with any test framework, check our [test main](https://github.com/YACLib/YACLib/blob/main/test/test.cpp)
 
 * Trying to be fully C++17 `::std` compatible, except `std::future`/etc, because we suggest YACLib as drop-in alternative
-

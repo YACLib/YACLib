@@ -4,7 +4,9 @@
 
 ### Version
 
-[release-1.11.0](https://github.com/google/googletest/releases/tag/release-1.11.0)
+[v1.18.0](https://github.com/google/googletest/releases/tag/v1.18.0),
+[release-1.12.1](https://github.com/google/googletest/releases/tag/release-1.12.1) for compilers below
+[Google's support floor](https://github.com/google/oss-policies-info/blob/main/foundational-cxx-support-matrix.md)
 
 ### Why do we need it?
 

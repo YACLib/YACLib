@@ -125,6 +125,27 @@ TEST(MutexSuite, UniqueGuard) {
   m.UnlockHere();
 }
 
+TEST(MutexSuite, DeferredGuard) {
+  yaclib::Mutex<> m;
+  yaclib::UniqueGuard<yaclib::Mutex<>> first{m, std::defer_lock};
+  yaclib::UniqueGuard<yaclib::Mutex<>> second{m, std::defer_lock};
+  EXPECT_FALSE(first.OwnsLock());
+  EXPECT_TRUE(first.TryLock());
+  EXPECT_FALSE(second.TryLock());
+  EXPECT_FALSE(second.OwnsLock());
+  first.UnlockHere();
+  auto coro = [&]() -> yaclib::Future<> {
+    co_await second.Lock();
+    EXPECT_TRUE(second.OwnsLock());
+    co_return{};
+  };
+  EXPECT_TRUE(coro().Get());
+  EXPECT_FALSE(m.TryLock());
+  second.UnlockHere();
+  EXPECT_TRUE(m.TryLock());
+  m.UnlockHere();
+}
+
 TYPED_TEST(AsyncSuite, LockAsync) {
 #if defined(GTEST_OS_WINDOWS) && !(defined(NDEBUG) && defined(_WIN64))
   GTEST_SKIP();  // Doesn't work for Win32 or Debug, I think its probably because bad symmetric transfer implementation
@@ -302,7 +323,7 @@ TYPED_TEST(AsyncSuite, UnlockHereBehaviour) {
     co_return{};
   };
 
-  util::StopWatch sw;
+  util::StopWatch<> sw;
   if constexpr (!TestFixture::kIsTask) {
     futures[0] = coro1();
   } else {
@@ -369,7 +390,7 @@ TYPED_TEST(AsyncSuite, UnlockOnBehaviour) {
     co_return{};
   };
 
-  util::StopWatch sw;
+  util::StopWatch<> sw;
   if constexpr (!TestFixture::kIsTask) {
     futures[0] = coro1();
   } else {

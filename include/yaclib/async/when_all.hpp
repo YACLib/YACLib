@@ -24,7 +24,8 @@ YACLIB_INLINE auto WhenAll(Futures... futures) {
   using Value = typename Head::Value;
   using OutputTrait = typename Head::Trait;
 
-  if constexpr ((... && std::is_same_v<Value, typename Futures::Core::Value>)) {
+  constexpr bool kSameValue = (... && std::is_same_v<Value, typename Futures::Core::Value>);
+  if constexpr (kSameValue) {
     if constexpr (std::is_same_v<Value, void> && F != FailPolicy::None) {
       return when::When<when::Join, F, void, OutputTrait>(std::move(futures)...);
     } else {

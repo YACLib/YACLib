@@ -1,31 +1,43 @@
 name: Documentation
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
-  # TODO(MBkkt) Use our own script instead of github action, same as in /.githooks
-
-  main:
-    runs-on: ubuntu-24.04
-
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-
+      - uses: actions/checkout@v7
+      - name: Install Doxygen
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends doxygen graphviz
       - name: Build
-        uses: mattnotmitt/doxygen-action@v1.9.8
+        run: doxygen doc/doxygen/Doxyfile
+      - uses: actions/upload-pages-artifact@v5
         with:
-          doxyfile-path: ./doc/doxygen/Doxyfile
-          working-directory: .
+          path: doc/html
 
-      - name: Deploy to gh-pages
-        uses: peaceiris/actions-gh-pages@v4
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./doc/html/
-          enable_jekyll: false
-          allow_empty_commit: false
-          force_orphan: true
-          publish_branch: gh-pages
+  deploy:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

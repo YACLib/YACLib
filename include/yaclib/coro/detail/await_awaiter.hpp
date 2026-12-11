@@ -139,21 +139,20 @@ class AwaitEvent : public InlineCore, public AtomicCounter<NopeBase, NopeDeleter
  private:
   template <bool SymmetricTransfer>
   [[nodiscard]] YACLIB_INLINE auto Impl(InlineCore& caller) noexcept {
-    if (this->SubEqual(1)) {
-      if constexpr (Sticky) {
-        auto* curr = static_cast<BaseCore*>(next);
-        curr->_executor->Submit(*curr);
-      } else {
-        auto* curr = static_cast<InlineCore*>(next);
-        if constexpr (SymmetricTransfer) {
-          return Step<true>(caller, *curr);
-        } else {
-          curr = curr->Here(caller);
-          YACLIB_ASSERT(curr == nullptr);
-        }
-      }
+    if (!this->SubEqual(1)) {
+      return Noop<SymmetricTransfer>();
     }
-    return Noop<SymmetricTransfer>();
+    if constexpr (Sticky) {
+      auto* curr = static_cast<BaseCore*>(next);
+      curr->_executor->Submit(*curr);
+      return Noop<SymmetricTransfer>();
+    } else if constexpr (SymmetricTransfer) {
+      return Step<true>(caller, *static_cast<InlineCore*>(next));
+    } else {
+      [[maybe_unused]] auto* curr = static_cast<InlineCore*>(next)->Here(caller);
+      YACLIB_ASSERT(curr == nullptr);
+      return Noop<false>();
+    }
   }
 
  public:

@@ -120,7 +120,7 @@ void TwoThreadPool(yaclib::FairThreadPool& tp1, yaclib::FairThreadPool& tp2) {
   bool done1{false};
   bool done2{false};
 
-  test::util::StopWatch stop_watch;
+  test::util::StopWatch<> stop_watch;
 
   Submit(tp1, [&] {
     Submit(tp2, [&] {
@@ -276,7 +276,7 @@ void UseAllThreads(yaclib::FairThreadPool& tp, StopType stop_type) {
     counter.fetch_add(1, std::memory_order_relaxed);
   };
 
-  test::util::StopWatch stop_watch;
+  test::util::StopWatch<> stop_watch;
 
   Submit(tp, sleeper);
   Submit(tp, sleeper);
