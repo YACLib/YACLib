@@ -359,6 +359,23 @@ TEST(SharedFuture, MoveValueFromShared) {
   ASSERT_EQ(move_ctor, 1);
 }
 
+TEST(SharedFuture, TouchMovesOnlyFromTheLastFuture) {
+  auto [sf, sp] = yaclib::MakeSharedContract<Counter>();
+  auto other = sf;
+  std::move(sp).Set();
+
+  Counter::Init();
+  std::ignore = std::move(sf).Touch();
+  EXPECT_EQ(copy_ctor, 1);
+  EXPECT_EQ(move_ctor, 0);
+
+  std::move(sf).Detach();
+  Counter::Init();
+  std::ignore = std::move(other).Touch();
+  EXPECT_EQ(copy_ctor, 0);
+  EXPECT_EQ(move_ctor, 1);
+}
+
 TEST(SharedFuture, MakeSharedPromise) {
   auto sp = yaclib::MakeSharedPromise<Counter>();
 
