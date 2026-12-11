@@ -1,3 +1,5 @@
+#include <atomic>
+#include <vector>
 #include <yaclib_std/chrono>
 #include <yaclib_std/mutex>
 #include <yaclib_std/shared_mutex>
@@ -8,6 +10,135 @@
 using namespace std::chrono_literals;
 
 // TODO(myannyax) add better test mutexes not used in code
+
+namespace {
+
+template <typename Lock, typename Unlock>
+void CheckExclusion(Lock lock, Unlock unlock) {
+  std::atomic_int inside = 0;
+  std::vector<yaclib_std::thread> threads;
+  for (int i = 0; i != 4; ++i) {
+    threads.emplace_back([&] {
+      for (int j = 0; j != 100; ++j) {
+        ASSERT_TRUE(lock());
+        EXPECT_EQ(inside.fetch_add(1), 0);
+        yaclib_std::this_thread::yield();
+        inside.fetch_sub(1);
+        unlock();
+      }
+    });
+  }
+  for (auto& thread : threads) {
+    thread.join();
+  }
+}
+
+template <typename Lock, typename Unlock, typename LockShared, typename UnlockShared>
+void CheckSharedExclusion(Lock lock, Unlock unlock, LockShared lock_shared, UnlockShared unlock_shared) {
+  std::atomic_int writers = 0;
+  std::atomic_int readers = 0;
+  std::vector<yaclib_std::thread> threads;
+  for (int i = 0; i != 4; ++i) {
+    threads.emplace_back([&] {
+      for (int j = 0; j != 100; ++j) {
+        ASSERT_TRUE(lock());
+        EXPECT_EQ(writers.fetch_add(1), 0);
+        EXPECT_EQ(readers.load(), 0);
+        yaclib_std::this_thread::yield();
+        writers.fetch_sub(1);
+        unlock();
+      }
+    });
+    threads.emplace_back([&] {
+      for (int j = 0; j != 100; ++j) {
+        ASSERT_TRUE(lock_shared());
+        readers.fetch_add(1);
+        EXPECT_EQ(writers.load(), 0);
+        yaclib_std::this_thread::yield();
+        readers.fetch_sub(1);
+        unlock_shared();
+      }
+    });
+  }
+  for (auto& thread : threads) {
+    thread.join();
+  }
+}
+
+}  // namespace
+
+TEST(FiberSharedMutex, Exclusion) {
+  yaclib_std::shared_mutex m;
+  CheckSharedExclusion(
+    [&] {
+      m.lock();
+      return true;
+    },
+    [&] {
+      m.unlock();
+    },
+    [&] {
+      m.lock_shared();
+      return true;
+    },
+    [&] {
+      m.unlock_shared();
+    });
+}
+
+TEST(FiberSharedTimedMutex, Exclusion) {
+  yaclib_std::shared_timed_mutex m;
+  CheckSharedExclusion(
+    [&] {
+      return m.try_lock_for(1h);
+    },
+    [&] {
+      m.unlock();
+    },
+    [&] {
+      return m.try_lock_shared_for(1h);
+    },
+    [&] {
+      m.unlock_shared();
+    });
+}
+
+TEST(FiberRecursiveMutex, Exclusion) {
+  yaclib_std::recursive_mutex m;
+  CheckExclusion(
+    [&] {
+      m.lock();
+      m.lock();
+      return true;
+    },
+    [&] {
+      m.unlock();
+      m.unlock();
+    });
+}
+
+TEST(FiberTimedMutex, Exclusion) {
+  yaclib_std::timed_mutex m;
+  CheckExclusion(
+    [&] {
+      return m.try_lock_for(1h);
+    },
+    [&] {
+      m.unlock();
+    });
+}
+
+TEST(FiberRecursiveTimedMutex, Exclusion) {
+  yaclib_std::recursive_timed_mutex m;
+  CheckExclusion(
+    [&] {
+      return m.try_lock_for(1h) && m.try_lock();
+    },
+    [&] {
+      m.unlock();
+      m.unlock();
+    });
+}
 
 TEST(FiberSharedMutex, basic) {
   yaclib_std::shared_mutex m;

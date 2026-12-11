@@ -29,6 +29,7 @@ class SharedMutex {
  protected:
   void LockHelper();
   void SharedLockHelper();
+  void UnlockHelper() noexcept;
 
   FiberQueue _shared_queue;
   FiberQueue _exclusive_queue;
