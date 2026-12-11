@@ -4,10 +4,11 @@
 
 namespace yaclib::detail {
 
-// 3 refs for the promise (1 for the promise itself and 2 for the last callback)
-// 1 ref for the future
-inline constexpr std::size_t kSharedRefWithFuture = 4;
-inline constexpr std::size_t kSharedRefNoFuture = 3;
+// 1 ref for the promise, 1 ref for the future.
+// Every attached callback additionally owns 1 ref, granted at attach,
+// released by the callback when it is done reading the core
+inline constexpr std::size_t kSharedRefWithFuture = 2;
+inline constexpr std::size_t kSharedRefNoFuture = 1;
 
 template <typename V, typename T>
 class SharedCore : public ResultCore<V, T> {
@@ -30,8 +31,8 @@ class SharedCore : public ResultCore<V, T> {
 #endif
 
   Result Retire() final {
-    // Higher refcount can be alive SharedFutures or transient refs of this core's
-    // callback dispatch, both forbid the move
+    // Higher refcount means alive SharedFutures or callbacks still reading this core,
+    // both forbid the move
     // Both arms construct a prvalue: with glvalue arms of mixed value category
     // the conditional would yield a const lvalue and the move arm would copy
     auto result = (this->GetRef() == 1) ? Result{std::move(this->Get())} : Result{std::as_const(this->Get())};
