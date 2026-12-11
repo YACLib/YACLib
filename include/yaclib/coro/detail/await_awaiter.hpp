@@ -114,6 +114,10 @@ struct [[nodiscard]] AwaitAwaiter<Handle, true> final : public AwaitAwaiterBase<
     Call();
     return nullptr;
   }
+  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept final {
+    Call();
+    return nullptr;
+  }
 
 #if YACLIB_SYMMETRIC_TRANSFER != 0
   [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& caller) noexcept final {
@@ -148,7 +152,12 @@ class AwaitEvent : public InlineCore, public AtomicCounter<NopeBase, NopeDeleter
       return Step<true>(caller, *static_cast<InlineCore*>(next));
     } else {
       auto& promise = *static_cast<InlineCore*>(next);
-      [[maybe_unused]] auto* curr = Shared ? promise.HereShared(caller) : promise.Here(caller);
+      [[maybe_unused]] InlineCore* curr;
+      if constexpr (Shared) {
+        curr = promise.HereShared(caller);
+      } else {
+        curr = promise.Here(caller);
+      }
       YACLIB_ASSERT(curr == nullptr);
       return Noop<false>();
     }

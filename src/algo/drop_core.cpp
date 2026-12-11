@@ -13,6 +13,9 @@ class Drop final : public InlineCore {
   [[nodiscard]] InlineCore* Here(InlineCore& caller) noexcept final {
     return Impl<false>(caller);
   }
+  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept final {
+    return Impl<false>(caller);
+  }
 #if YACLIB_SYMMETRIC_TRANSFER != 0
   [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& caller) noexcept final {
     return Impl<true>(caller);

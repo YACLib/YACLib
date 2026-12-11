@@ -14,9 +14,7 @@ class InlineCore : public Job {
  public:
   [[nodiscard]] virtual InlineCore* Here(InlineCore& caller) noexcept = 0;
 
-  [[nodiscard]] virtual InlineCore* HereShared(InlineCore& caller) noexcept {
-    return Here(caller);
-  }
+  [[nodiscard]] virtual InlineCore* HereShared(InlineCore& caller) noexcept = 0;
 
 #if YACLIB_SYMMETRIC_TRANSFER != 0
   [[nodiscard]] virtual yaclib_std::coroutine_handle<> Next(InlineCore& caller) noexcept = 0;

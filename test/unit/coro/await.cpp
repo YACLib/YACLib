@@ -11,6 +11,7 @@
 #include <yaclib/async/when_any.hpp>
 #include <yaclib/coro/await.hpp>
 #include <yaclib/coro/await_on.hpp>
+#include <yaclib/coro/await_sticky.hpp>
 #include <yaclib/coro/on.hpp>
 #include <yaclib/coro/yield.hpp>
 #include <yaclib/exe/manual.hpp>
@@ -192,6 +193,23 @@ TEST(SharedFuture, ThenWhileAwaitingCoroutineResumes) {
   setter.join();
   EXPECT_EQ(m.Drain(), std::size_t{0});
   EXPECT_EQ(std::move(then).Get().Ok(), 1);
+  EXPECT_TRUE(std::move(f).Get());
+}
+
+TEST(SharedFuture, AwaitStickyReturnsToOwnExecutor) {
+  yaclib::ManualExecutor e;
+  yaclib::ManualExecutor own;
+  auto [sf, sp] = yaclib::MakeSharedContractOn<int>(e);
+  auto coro = [](yaclib::ManualExecutor& own, yaclib::SharedFutureOn<int> shared) -> yaclib::Future<> {
+    co_await yaclib::On(own);
+    co_await yaclib::AwaitSticky(shared);
+  };
+  auto f = coro(own, sf);
+  EXPECT_EQ(own.Drain(), std::size_t{1});
+  std::move(sp).Set(1);
+  EXPECT_FALSE(f.Ready());
+  EXPECT_EQ(e.Drain(), std::size_t{0});
+  EXPECT_EQ(own.Drain(), std::size_t{1});
   EXPECT_TRUE(std::move(f).Get());
 }
 
