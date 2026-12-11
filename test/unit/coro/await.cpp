@@ -12,6 +12,7 @@
 #include <yaclib/coro/await.hpp>
 #include <yaclib/coro/await_on.hpp>
 #include <yaclib/coro/on.hpp>
+#include <yaclib/coro/yield.hpp>
 #include <yaclib/exe/manual.hpp>
 #include <yaclib/lazy/make.hpp>
 #include <yaclib/runtime/fair_thread_pool.hpp>
@@ -115,6 +116,83 @@ TEST(SharedFuture, TwoCoroutinesWaitOneShared) {
   std::move(sp).Set(21);
   EXPECT_EQ(std::move(f1).Get().Value(), 1);
   EXPECT_EQ(std::move(f2).Get().Value(), 1);
+}
+
+TEST(SharedFuture, AwaitingCoroutinesContinueOnSharedExecutor) {
+  yaclib::ManualExecutor e;
+  yaclib::ManualExecutor a;
+  yaclib::ManualExecutor b;
+  auto [sf, sp] = yaclib::MakeSharedContractOn<int>(e);
+  auto coro = [](yaclib::ManualExecutor& own, yaclib::SharedFutureOn<int> shared) -> yaclib::Future<int> {
+    co_await yaclib::On(own);
+    auto value = co_await shared;
+    co_await yaclib::kYield;
+    co_return value;
+  };
+  auto fa = coro(a, sf);
+  auto fb = coro(b, sf);
+  EXPECT_EQ(a.Drain(), std::size_t{1});
+  EXPECT_EQ(b.Drain(), std::size_t{1});
+  std::move(sp).Set(1);
+  auto then = sf.Then([](int value) {
+    return value + 1;
+  });
+  EXPECT_EQ(a.Drain(), std::size_t{0});
+  EXPECT_EQ(b.Drain(), std::size_t{0});
+  EXPECT_EQ(e.Drain(), std::size_t{3});
+  EXPECT_EQ(std::move(fa).Get().Ok(), 1);
+  EXPECT_EQ(std::move(fb).Get().Ok(), 1);
+  EXPECT_EQ(std::move(then).Get().Ok(), 2);
+}
+
+TEST(SharedFuture, AwaitManyContinuesOnLastSharedExecutor) {
+  yaclib::ManualExecutor e1;
+  yaclib::ManualExecutor e2;
+  yaclib::ManualExecutor own;
+  auto [sf1, sp1] = yaclib::MakeSharedContractOn<int>(e1);
+  auto [sf2, sp2] = yaclib::MakeSharedContractOn<int>(e2);
+  auto coro = [](yaclib::ManualExecutor& own, yaclib::SharedFutureOn<int> s1,
+                 yaclib::SharedFutureOn<int> s2) -> yaclib::Future<> {
+    co_await yaclib::On(own);
+    co_await yaclib::Await(s1, s2);
+    co_await yaclib::kYield;
+  };
+  auto f = coro(own, sf1, sf2);
+  EXPECT_EQ(own.Drain(), std::size_t{1});
+  std::move(sp1).Set(1);
+  std::move(sp2).Set(2);
+  auto then = sf2.Then([](int value) {
+    return value;
+  });
+  EXPECT_EQ(own.Drain(), std::size_t{0});
+  EXPECT_EQ(e1.Drain(), std::size_t{0});
+  EXPECT_EQ(e2.Drain(), std::size_t{2});
+  EXPECT_TRUE(std::move(f).Get());
+  EXPECT_EQ(std::move(then).Get().Ok(), 2);
+}
+
+TEST(SharedFuture, ThenWhileAwaitingCoroutineResumes) {
+  yaclib::ManualExecutor m;
+  auto [sf, sp] = yaclib::MakeSharedContractOn<int>(yaclib::MakeInline());
+  auto coro = [](yaclib::ManualExecutor& m, yaclib::SharedFutureOn<int> shared) -> yaclib::Future<> {
+    co_await yaclib::On(m);
+    std::ignore = co_await shared;
+  };
+  auto f = coro(m, sf);
+  EXPECT_EQ(m.Drain(), std::size_t{1});
+  yaclib_std::thread setter{[promise = std::move(sp)]() mutable {
+    std::move(promise).Set(1);
+  }};
+  while (!sf.Ready()) {
+    yaclib_std::this_thread::yield();
+  }
+  auto then = sf.Then([](int value) {
+    return value;
+  });
+  setter.join();
+  EXPECT_EQ(m.Drain(), std::size_t{0});
+  EXPECT_EQ(std::move(then).Get().Ok(), 1);
+  EXPECT_TRUE(std::move(f).Get());
 }
 
 TEST(SharedFuture, JustWorksCoAwaitShared) {
