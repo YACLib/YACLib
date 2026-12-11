@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.14)
+cmake_minimum_required(VERSION 3.16)
 
 if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)
@@ -11,41 +11,15 @@ else()
     find_package(GTest QUIET)
 endif()
 
-# Google's support floor: https://github.com/google/oss-policies-info/blob/main/foundational-cxx-support-matrix.md
-set(YACLIB_GOOGLE_TOOLCHAIN TRUE)
-if(
-    (
-        CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
-        AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 11.2
-    )
-    OR (
-        CMAKE_CXX_COMPILER_ID MATCHES "Clang"
-        AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14
-    )
-    OR (MSVC_VERSION AND MSVC_VERSION LESS 1930)
-)
-    set(YACLIB_GOOGLE_TOOLCHAIN FALSE)
-endif()
-
 if(NOT GTEST_FOUND)
     include(FetchContent)
-    if(YACLIB_GOOGLE_TOOLCHAIN)
-        FetchContent_Declare(
-            googletest
-            URL
-                https://github.com/google/googletest/releases/download/v1.18.0/googletest-1.18.0.tar.gz
-            URL_HASH
-                SHA256=6e3191c1455468b3fc35a417fb565c1c5071aee1b7e7f85e30cf48a98d37d8b5
-        )
-    else()
-        FetchContent_Declare(
-            googletest
-            URL
-                https://github.com/google/googletest/archive/refs/tags/release-1.12.1.tar.gz
-            URL_HASH
-                SHA256=81964fe578e9bd7c94dfdb09c8e4d6e6759e19967e397dbea48d1c10e45d0df2
-        )
-    endif()
+    FetchContent_Declare(
+        googletest
+        URL
+            https://github.com/google/googletest/releases/download/v1.18.0/googletest-1.18.0.tar.gz
+        URL_HASH
+            SHA256=6e3191c1455468b3fc35a417fb565c1c5071aee1b7e7f85e30cf48a98d37d8b5
+    )
     set(INSTALL_GTEST OFF CACHE BOOL "" FORCE) # TODO(MBkkt) We can install and reuse in CI?
     set(BUILD_GMOCK OFF CACHE BOOL "" FORCE) # May be enabled later
     # For Windows: Prevent overriding the parent project's compiler/linker settings
@@ -223,9 +197,21 @@ if(NOT YACLIB_EXT_TEST STREQUAL "OFF")
         message(STATUS "yaclib_ext_std_test skipped: no usable std::expected")
     endif()
 
-    # abseil doesn't support MinGW
-    set(YACLIB_EXT_ABSL ${YACLIB_GOOGLE_TOOLCHAIN})
-    if(MINGW)
+    # abseil follows Google's support floor and doesn't support MinGW:
+    # https://github.com/google/oss-policies-info/blob/main/foundational-cxx-support-matrix.md
+    set(YACLIB_EXT_ABSL TRUE)
+    if(
+        MINGW
+        OR (
+            CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+            AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 11.2
+        )
+        OR (
+            CMAKE_CXX_COMPILER_ID MATCHES "Clang"
+            AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14
+        )
+        OR (MSVC_VERSION AND MSVC_VERSION LESS 1930)
+    )
         set(YACLIB_EXT_ABSL FALSE)
     endif()
     if(YACLIB_EXT_ABSL)
