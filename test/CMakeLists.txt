@@ -150,6 +150,23 @@ if(NOT YACLIB_SAN AND YACLIB_CORO_NEED)
     yaclib_add_test(yaclib_dealloc_order_test)
     add_executable(yaclib_elide_test test.cpp unit/coro/elide.cpp)
     yaclib_add_test(yaclib_elide_test)
+    if(
+        CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+        AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 22
+    )
+        # LLVM 22+ elides only calls it considers hot, and without a profile clang 23 considers none:
+        # https://github.com/llvm/llvm-project/issues/214151
+        set(YACLIB_ELIDE_REMARK -Rpass-missed=coro-annotation-elide)
+        if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+            set(YACLIB_ELIDE_REMARK /clang:${YACLIB_ELIDE_REMARK})
+        endif()
+        target_compile_options(
+            yaclib_elide_test
+            PRIVATE
+                "SHELL:-mllvm -coro-elide-branch-ratio=0"
+                ${YACLIB_ELIDE_REMARK}
+        )
+    endif()
 endif()
 
 if(NOT "YACLIB_LOG_DEBUG" IN_LIST YACLIB_DEFINITIONS)
