@@ -55,20 +55,19 @@ template <bool SymmetricTransfer, bool Shared>
   YACLIB_ASSERT(expected != kResult);
   if constexpr (Shared) {
     auto* head = reinterpret_cast<InlineCore*>(expected);
+    // Producer's own reference. Every callback reads this core under a reference:
+    // its own, granted at attach and released when it is done reading, or, for
+    // wait and await events, the waiter's future.
+    // The walk itself never touches the core after the last callback, which
+    // may release the last reference
+    DecRef();
     if (head) {
       while (auto* next = head->next) {
         Loop(head, head->HereShared(*this));
         head = static_cast<InlineCore*>(next);
       }
-      DecRef();
-      // If the refcount here is 2, the callback is the last one for
-      // this core (no Shared futures left), so the value may be moved
       Loop(head, head->HereShared(*this));
-    } else {
-      DecRef();
     }
-    DecRef();
-    DecRef();
     return Noop<SymmetricTransfer>();
   } else {
     if (expected != kEmpty) {
