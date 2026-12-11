@@ -13,7 +13,6 @@ namespace yaclib::detail {
 
 struct [[nodiscard]] TransferAwaiter final {
   explicit TransferAwaiter(BaseCore& caller) noexcept : _caller{caller} {
-    YACLIB_ASSERT(caller.Empty());
   }
 
   constexpr bool await_ready() const noexcept {
@@ -42,7 +41,6 @@ template <typename V, typename T>
 struct [[nodiscard]] TransferSingleAwaiter final {
   explicit TransferSingleAwaiter(UniqueCorePtr<V, T>&& result) noexcept : _result{std::move(result)} {
     YACLIB_ASSERT(_result != nullptr);
-    YACLIB_ASSERT(_result->Empty());
   }
 
   constexpr bool await_ready() const noexcept {

@@ -24,10 +24,6 @@ class BaseCore : public InlineCore {
     kResult = std::numeric_limits<std::uintptr_t>::max(),
   };
 
-  bool Empty() const noexcept {
-    return _callback.load(std::memory_order_acquire) == kEmpty;
-  }
-
   bool Ready() const noexcept {
     return _callback.load(std::memory_order_acquire) == kResult;
   }
@@ -54,7 +50,13 @@ class BaseCore : public InlineCore {
   }
 
   void StoreCallbackImpl(InlineCore& callback) noexcept {
-    this->_callback.store(reinterpret_cast<std::uintptr_t>(&callback), std::memory_order_relaxed);
+    const auto value = reinterpret_cast<std::uintptr_t>(&callback);
+#ifdef YACLIB_LOG_DEBUG
+    [[maybe_unused]] const auto old = _callback.exchange(value, std::memory_order_relaxed);
+    YACLIB_ASSERT(old == kEmpty);
+#else
+    _callback.store(value, std::memory_order_relaxed);
+#endif
   }
 
   template <bool Shared>
