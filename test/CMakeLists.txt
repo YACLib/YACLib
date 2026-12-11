@@ -174,6 +174,8 @@ if(NOT YACLIB_SAN AND YACLIB_CORO_NEED)
         unit/async/dealloc_order.cpp
     )
     yaclib_add_test(yaclib_dealloc_order_test)
+    add_executable(yaclib_elide_test test.cpp unit/coro/elide.cpp)
+    yaclib_add_test(yaclib_elide_test)
 endif()
 
 if(NOT "YACLIB_LOG_DEBUG" IN_LIST YACLIB_DEFINITIONS)

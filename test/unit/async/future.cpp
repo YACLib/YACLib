@@ -912,5 +912,28 @@ TYPED_TEST(AsyncSuite, InvokePromiseException) {
   }
 }
 
+TEST(Future, TryDetachInlinePending) {
+  auto [f, p] = yaclib::MakeContract<int>();
+  int seen = 0;
+  EXPECT_TRUE(f.TryDetachInline([&seen](int value) {
+    seen = value;
+  }));
+  EXPECT_FALSE(f.Valid());
+  EXPECT_EQ(seen, 0);
+  std::move(p).Set(5);
+  EXPECT_EQ(seen, 5);
+}
+
+TEST(Future, TryDetachInlineReady) {
+  auto f = yaclib::MakeFuture(7);
+  bool called = false;
+  EXPECT_FALSE(f.TryDetachInline([&called](int) {
+    called = true;
+  }));
+  EXPECT_FALSE(called);
+  ASSERT_TRUE(f.Valid());
+  EXPECT_EQ(std::move(f).Touch().Value(), 7);
+}
+
 }  // namespace
 }  // namespace test
