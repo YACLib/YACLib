@@ -86,6 +86,15 @@
 #  endif
 #endif
 
+#if defined(__clang__) && defined(__has_cpp_attribute)
+#  if __has_cpp_attribute(clang::coro_await_elidable)
+#    define YACLIB_CORO_AWAIT_ELIDABLE [[clang::coro_await_elidable]]
+#  endif
+#endif
+#if !defined(YACLIB_CORO_AWAIT_ELIDABLE)
+#  define YACLIB_CORO_AWAIT_ELIDABLE
+#endif
+
 #if defined(__has_include)
 #  define YACLIB_HAS_INCLUDE(include) __has_include(include)
 #else

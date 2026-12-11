@@ -7,37 +7,38 @@
 
 namespace yaclib {
 
-template <typename Waited, typename = std::enable_if_t<is_waitable_v<Waited>>>
-YACLIB_INLINE auto AwaitOn(IExecutor& e, Waited& waited) noexcept {
+template <typename E, typename Waited, typename = std::enable_if_t<is_waitable_v<Waited>>>
+YACLIB_INLINE auto AwaitOn(E& e, Waited& waited) noexcept {
   YACLIB_ASSERT(waited.Valid());
-  return detail::AwaitOnAwaiter{e, waited.GetHandle()};
+  return detail::AwaitOnAwaiter<E, typename Waited::Handle>{e, waited.GetHandle()};
 }
 
-template <typename... Waited, typename = std::enable_if_t<(... && is_waitable_v<Waited>)>>
-YACLIB_INLINE auto AwaitOn(IExecutor& e, Waited&... waited) noexcept {
+template <typename E, typename... Waited, typename = std::enable_if_t<(... && is_waitable_v<Waited>)>>
+YACLIB_INLINE auto AwaitOn(E& e, Waited&... waited) noexcept {
   using namespace detail;
   static constexpr auto kSharedCount = kCount<SharedHandle, typename Waited::Handle...>;
-  using CoreEvent = AwaitOnEvent<false>;
+  using CoreEvent = AwaitOnEvent<false, E>;
   using Event = std::conditional_t<kSharedCount == 0, CoreEvent, StaticSharedEvent<CoreEvent, kSharedCount>>;
   YACLIB_ASSERT(... && waited.Valid());
-  return MultiAwaitOnAwaiter<Event>{e, waited.GetHandle()...};
+  return MultiAwaitOnAwaiter<E, Event>{e, waited.GetHandle()...};
 }
 
-template <typename It, typename = std::enable_if_t<is_input_iterator_v<It> &&
-                                                   is_waitable_v<typename std::iterator_traits<It>::value_type>>>
-YACLIB_INLINE auto AwaitOn(IExecutor& e, It begin, std::size_t count) noexcept {
+template <
+  typename E, typename It,
+  typename = std::enable_if_t<is_input_iterator_v<It> && is_waitable_v<typename std::iterator_traits<It>::value_type>>>
+YACLIB_INLINE auto AwaitOn(E& e, It begin, std::size_t count) noexcept {
   using namespace detail;
   using Value = typename std::iterator_traits<It>::value_type;
   static constexpr auto kShared = std::is_same_v<typename Value::Handle, SharedHandle>;
-  using CoreEvent = AwaitOnEvent<false>;
+  using CoreEvent = AwaitOnEvent<false, E>;
   using Event = std::conditional_t<kShared, DynamicSharedEvent<CoreEvent>, CoreEvent>;
-  return MultiAwaitOnAwaiter<Event>{e, begin, count};
+  return MultiAwaitOnAwaiter<E, Event>{e, begin, count};
 }
 
-template <typename It, typename Sentinel,
+template <typename E, typename It, typename Sentinel,
           typename = std::enable_if_t<is_input_range_pair_v<It, Sentinel> &&
                                       is_waitable_v<typename std::iterator_traits<It>::value_type>>>
-YACLIB_INLINE auto AwaitOn(IExecutor& e, It begin, Sentinel end) noexcept {
+YACLIB_INLINE auto AwaitOn(E& e, It begin, Sentinel end) noexcept {
   static_assert(
     has_constant_time_distance_v<It, Sentinel>,
     "Use AwaitOn(begin, std::distance(begin, end)) instead");  // We don't use std::distance because we want to alert
@@ -46,10 +47,11 @@ YACLIB_INLINE auto AwaitOn(IExecutor& e, It begin, Sentinel end) noexcept {
   return AwaitOn(e, begin, static_cast<std::size_t>(end - begin));
 }
 
-template <typename Range, typename = std::enable_if_t<
-                            is_input_range_v<Range> &&
-                            is_waitable_v<typename std::iterator_traits<detail::RangeIterator<Range>>::value_type>>>
-YACLIB_INLINE auto AwaitOn(IExecutor& e, Range&& range) noexcept {
+template <
+  typename E, typename Range,
+  typename = std::enable_if_t<is_input_range_v<Range> &&
+                              is_waitable_v<typename std::iterator_traits<detail::RangeIterator<Range>>::value_type>>>
+YACLIB_INLINE auto AwaitOn(E& e, Range&& range) noexcept {
   return AwaitOn(e, std::begin(range), std::end(range));
 }
 

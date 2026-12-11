@@ -59,7 +59,8 @@ class Guard : protected detail::GuardState {
     }
   }
 
-  auto UnlockOn(IExecutor& e) noexcept {
+  template <typename E>
+  auto UnlockOn(E& e) noexcept {
     auto* m = static_cast<M*>(UnlockState());
     if constexpr (Shared) {
       return m->UnlockOnShared(e);

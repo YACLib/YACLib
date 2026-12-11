@@ -15,7 +15,7 @@ template <bool Single>
 using AwaitOnCounterT =
   std::conditional_t<Single, OneCounter<NopeBase, NopeDeleter>, AtomicCounter<NopeBase, NopeDeleter>>;
 
-template <bool Single>
+template <bool Single, typename E>
 class AwaitOnEvent : public InlineCore, public AwaitOnCounterT<Single> {
  public:
   static constexpr auto kShared = false;
@@ -39,26 +39,28 @@ class AwaitOnEvent : public InlineCore, public AwaitOnCounterT<Single> {
 
  protected:
   BaseCore* job{nullptr};
+  E* executor{nullptr};
 
  private:
   template <bool SymmetricTransfer>
   [[nodiscard]] YACLIB_INLINE auto Impl(InlineCore& /*caller*/) noexcept {
     if constexpr (Single) {
-      job->_executor->Submit(*job);
+      executor->Submit(*job);
     } else {
       if (this->SubEqual(1)) {
         YACLIB_ASSERT(job != nullptr);
-        job->_executor->Submit(*job);
+        executor->Submit(*job);
       }
     }
     return Noop<SymmetricTransfer>();
   }
 };
 
-template <typename Handle>
-struct [[nodiscard]] AwaitOnAwaiter final : AwaitOnEvent<false> {
-  explicit AwaitOnAwaiter(IExecutor& e, Handle caller) noexcept : AwaitOnEvent<false>{1}, _executor{e} {
-    job = &caller.core;
+template <typename E, typename Handle>
+struct [[nodiscard]] AwaitOnAwaiter final : AwaitOnEvent<true, E> {
+  explicit AwaitOnAwaiter(E& e, Handle caller) noexcept : AwaitOnEvent<true, E>{1} {
+    this->job = &caller.core;
+    this->executor = &e;
   }
 
   constexpr bool await_ready() const noexcept {
@@ -68,35 +70,33 @@ struct [[nodiscard]] AwaitOnAwaiter final : AwaitOnEvent<false> {
   template <typename Promise>
   YACLIB_INLINE void await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
     auto& core = handle.promise();
-    core._executor = &_executor;
-    Handle caller_handle{*job};
-    job = &core;
+    core._executor = this->executor;
+    Handle caller_handle{*this->job};
+    this->job = &core;
 
     if (!caller_handle.SetCallback(*this)) {
-      _executor.Submit(core);
+      this->executor->Submit(core);
     }
   }
 
   constexpr void await_resume() const noexcept {
   }
-
- private:
-  IExecutor& _executor;
 };
 
-template <typename Event>
+template <typename E, typename Event>
 class [[nodiscard]] MultiAwaitOnAwaiter final : public Event {
  public:
   static constexpr auto kShared = Event::kShared;
 
   template <typename... Handles>
-  explicit MultiAwaitOnAwaiter(IExecutor& e, Handles... handles) noexcept
-    : Event{sizeof...(handles) + 1}, _executor{e} {
+  explicit MultiAwaitOnAwaiter(E& e, Handles... handles) noexcept : Event{sizeof...(handles) + 1} {
+    this->executor = &e;
     SetCallbacksStatic(*this, handles...);
   }
 
   template <typename It>
-  explicit MultiAwaitOnAwaiter(IExecutor& e, It it, std::size_t count) noexcept : Event{count + 1}, _executor{e} {
+  explicit MultiAwaitOnAwaiter(E& e, It it, std::size_t count) noexcept : Event{count + 1} {
+    this->executor = &e;
     SetCallbacksDynamic(*this, it, count);
   }
 
@@ -107,19 +107,16 @@ class [[nodiscard]] MultiAwaitOnAwaiter final : public Event {
   template <typename Promise>
   YACLIB_INLINE void await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
     auto& core = handle.promise();
-    core._executor = &_executor;
+    core._executor = this->executor;
     this->job = &core;
 
     if (this->SubEqual(1)) {
-      _executor.Submit(core);
+      this->executor->Submit(core);
     }
   }
 
   constexpr void await_resume() const noexcept {
   }
-
- private:
-  IExecutor& _executor;
 };
 
 }  // namespace yaclib::detail

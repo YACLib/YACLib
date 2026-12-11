@@ -14,7 +14,7 @@ struct OneCounter : CounterBase {
     : CounterBase{std::forward<Args>(args)...} {
   }
 
-  constexpr bool SubEqual(std::size_t) const {
+  static constexpr bool SubEqual(std::size_t) noexcept {
     return false;
   }
 
@@ -26,7 +26,7 @@ struct OneCounter : CounterBase {
     Deleter::Delete(*this);
   }
 
-  std::size_t Get(std::memory_order = std::memory_order_relaxed) noexcept {
+  static constexpr std::size_t Get(std::memory_order = std::memory_order_relaxed) noexcept {
     return 1;
   }
 };

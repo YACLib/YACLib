@@ -226,7 +226,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
       caller->DecRef();
     }
     if constexpr (!Async) {
-      this->_func.storage.~Storage();
+      this->Destroy();
     }
     return this->template SetResult<SymmetricTransfer>();
   }
@@ -277,7 +277,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
         this->_self.unwrapping = 1;
       }
       this->_self.caller = core;
-      this->_func.storage.~Storage();
+      this->Destroy();
       if constexpr (is_task_v<decltype(async)>) {
         core->StoreCallback(*this);
         return Step<SymmetricTransfer>(*this, *MoveToCaller(core));
@@ -373,6 +373,21 @@ auto* MakeCore(Func&& f) {
   } else {
     return MakeUnique<Core>(std::forward<Func>(f)).Release();
   }
+}
+
+template <typename V, typename T, typename Func>
+bool TrySetCallback(UniqueCorePtr<V, T>& core, Func&& f) {
+  YACLIB_ASSERT(core);
+  auto* callback = MakeCore<CoreType::Detach | CoreType::FromUnique, V, T>(std::forward<Func>(f));
+  callback->StoreCallback(MakeDrop());
+  callback->_executor = nullptr;
+  if (core->SetCallback(*callback)) {
+    core.Release();
+    return true;
+  }
+  callback->Destroy();
+  callback->DecRef();
+  return false;
 }
 
 template <CoreType CoreT, bool On, typename FromCorePtr, typename Func>

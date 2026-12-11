@@ -23,7 +23,7 @@ void Start(BaseCore* head) noexcept;
  * TODO(MBkkt) add description
  */
 template <typename V, typename T>
-class YACLIB_TRIVIAL_ABI Task final {
+class YACLIB_TRIVIAL_ABI YACLIB_CORO_AWAIT_ELIDABLE Task final {
   using CoreType = detail::CoreType;
 
  public:
