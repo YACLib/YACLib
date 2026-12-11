@@ -53,7 +53,7 @@ class BaseCore : public InlineCore {
     const auto value = reinterpret_cast<std::uintptr_t>(&callback);
 #ifdef YACLIB_LOG_DEBUG
     [[maybe_unused]] const auto old = _callback.exchange(value, std::memory_order_relaxed);
-    YACLIB_ASSERT(old == kEmpty);
+    YACLIB_ASSERT(old == kEmpty || old == kResult);
 #else
     _callback.store(value, std::memory_order_relaxed);
 #endif

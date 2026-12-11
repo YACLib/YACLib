@@ -41,7 +41,7 @@ class YACLIB_TRIVIAL_ABI YACLIB_CORO_AWAIT_ELIDABLE Task final {
 
   Task() noexcept = default;
   ~Task() noexcept {
-    if (Valid() && !Ready()) {
+    if (Valid()) {
       std::move(*this).Cancel();
     }
   }
