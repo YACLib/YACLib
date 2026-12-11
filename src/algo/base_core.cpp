@@ -57,13 +57,13 @@ template <bool SymmetricTransfer, bool Shared>
     auto* head = reinterpret_cast<InlineCore*>(expected);
     if (head) {
       while (auto* next = head->next) {
-        Loop(this, head);
+        Loop(head, head->HereShared(*this));
         head = static_cast<InlineCore*>(next);
       }
       DecRef();
       // If the refcount here is 2, the callback is the last one for
       // this core (no Shared futures left), so the value may be moved
-      Loop(this, head);
+      Loop(head, head->HereShared(*this));
     } else {
       DecRef();
     }

@@ -1,4 +1,5 @@
 #include <util/async_suite.hpp>
+#include <util/before_suspend.hpp>
 #include <util/time.hpp>
 
 #include <yaclib/algo/wait_group.hpp>
@@ -223,6 +224,22 @@ TEST(SharedMutex, RWMutexSmall) {
 
 TEST(SharedMutex, RWMutexLarge) {
   RwMutexTest(1000);
+}
+
+TEST(SharedMutex, ReaderPassesWhenWriterUnlocksBeforeItSuspends) {
+  yaclib::SharedMutex<> m;
+  ASSERT_TRUE(m.TryLock());
+  auto coro = [&]() -> yaclib::Future<> {
+    co_await test::util::BeforeSuspend{m.LockShared(), [&] {
+                                         m.UnlockHere();
+                                       }};
+    EXPECT_FALSE(m.TryLock());
+    m.UnlockHereShared();
+    co_return{};
+  };
+  EXPECT_TRUE(coro().Get());
+  EXPECT_TRUE(m.TryLock());
+  m.UnlockHere();
 }
 
 }  // namespace

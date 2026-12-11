@@ -101,6 +101,10 @@ struct CombinatorCallback final : detail::InlineCore {
     Impl(caller);
     return nullptr;
   }
+  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept final {
+    Impl(caller);
+    return nullptr;
+  }
 
 #if YACLIB_SYMMETRIC_TRANSFER != 0
   [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& caller) noexcept final {
@@ -167,6 +171,10 @@ struct SingleCombinator : detail::InlineCore {
   }
 
   [[nodiscard]] InlineCore* Here(InlineCore& caller) noexcept final {
+    Impl(caller);
+    return nullptr;
+  }
+  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept final {
     Impl(caller);
     return nullptr;
   }

@@ -24,6 +24,9 @@ struct CallCallback : InlineCore {
   [[nodiscard]] InlineCore* Here(InlineCore& /*caller*/) noexcept final {
     return Impl<false>();
   }
+  [[nodiscard]] InlineCore* HereShared(InlineCore& /*caller*/) noexcept final {
+    return Impl<false>();
+  }
 
 #if YACLIB_SYMMETRIC_TRANSFER != 0
   [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& /*caller*/) noexcept final {
@@ -49,6 +52,10 @@ struct DropCallback : InlineCore {
  public:
   [[nodiscard]] InlineCore* Here(InlineCore& caller) noexcept final {
     return Impl<false>(caller);
+  }
+  [[nodiscard]] InlineCore* HereShared(InlineCore& /*caller*/) noexcept final {
+    YACLIB_PURE_VIRTUAL();
+    return nullptr;
   }
 
 #if YACLIB_SYMMETRIC_TRANSFER != 0

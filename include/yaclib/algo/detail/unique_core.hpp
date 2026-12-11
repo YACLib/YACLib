@@ -16,6 +16,9 @@ class UniqueCore : public ResultCore<V, T> {
   [[nodiscard]] InlineCore* Here(InlineCore& caller) noexcept override {
     return ResultCore<V, T>::template Impl<false, false>(caller);
   }
+  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept override {
+    return ResultCore<V, T>::template Impl<false, false>(caller);
+  }
 
 #if YACLIB_SYMMETRIC_TRANSFER != 0
   [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& caller) noexcept override {

@@ -5,7 +5,7 @@
 namespace yaclib::detail::fiber {
 
 void fiber::SharedMutex::lock() {
-  if (_occupied) {
+  while (_occupied) {
     _exclusive_queue.Wait(NoTimeoutTag{});
   }
   LockHelper();
@@ -20,18 +20,12 @@ bool SharedMutex::try_lock() noexcept {
 }
 
 void SharedMutex::unlock() noexcept {
-  const bool unlock_shared = !_shared_queue.Empty() && (_exclusive_queue.Empty() || GetRandNumber(2) == 0);
-  _occupied = false;
-  if (unlock_shared) {
-    _shared_queue.NotifyAll();
-  } else {
-    _exclusive_queue.NotifyOne();
-  }
+  UnlockHelper();
 }
 
 void SharedMutex::lock_shared() {
-  if (_occupied && _exclusive_mode) {
-    _exclusive_queue.Wait(NoTimeoutTag{});
+  while (_occupied && _exclusive_mode) {
+    _shared_queue.Wait(NoTimeoutTag{});
   }
   SharedLockHelper();
 }
@@ -47,7 +41,15 @@ bool SharedMutex::try_lock_shared() {
 void SharedMutex::unlock_shared() {
   _shared_owners_count--;
   if (_shared_owners_count == 0) {
-    _occupied = false;
+    UnlockHelper();
+  }
+}
+
+void SharedMutex::UnlockHelper() noexcept {
+  _occupied = false;
+  if (!_shared_queue.Empty() && (_exclusive_queue.Empty() || GetRandNumber(2) == 0)) {
+    _shared_queue.NotifyAll();
+  } else {
     _exclusive_queue.NotifyOne();
   }
 }
