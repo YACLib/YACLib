@@ -50,13 +50,8 @@ class BaseCore : public InlineCore {
   }
 
   void StoreCallbackImpl(InlineCore& callback) noexcept {
-    const auto value = reinterpret_cast<std::uintptr_t>(&callback);
-#ifdef YACLIB_LOG_DEBUG
-    [[maybe_unused]] const auto old = _callback.exchange(value, std::memory_order_relaxed);
-    YACLIB_ASSERT(old == kEmpty || old == kResult);
-#else
-    _callback.store(value, std::memory_order_relaxed);
-#endif
+    YACLIB_ASSERT(_callback.load(std::memory_order_relaxed) == kEmpty);
+    _callback.store(reinterpret_cast<std::uintptr_t>(&callback), std::memory_order_relaxed);
   }
 
   template <bool Shared>

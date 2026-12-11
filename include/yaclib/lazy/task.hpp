@@ -89,7 +89,11 @@ class YACLIB_TRIVIAL_ABI YACLIB_CORO_AWAIT_ELIDABLE Task final {
   }
 
   void Cancel() && noexcept {
-    std::move(*this).Detach(MakeInline(StopTag{}));
+    if (Ready()) {
+      _core = nullptr;
+    } else {
+      std::move(*this).Detach(MakeInline(StopTag{}));
+    }
   }
 
   void Detach() && noexcept {
@@ -107,11 +111,13 @@ class YACLIB_TRIVIAL_ABI YACLIB_CORO_AWAIT_ELIDABLE Task final {
 
   Future<V, T> ToFuture() && noexcept {
     YACLIB_ASSERT(Valid());
+    YACLIB_ASSERT(!Ready());
     detail::Start(_core.Get());
     return {std::move(_core)};
   }
   FutureOn<V, T> ToFuture(IExecutor& e) && noexcept {
     YACLIB_ASSERT(Valid());
+    YACLIB_ASSERT(!Ready());
     detail::Start(_core.Get(), e);
     return {std::move(_core)};
   }

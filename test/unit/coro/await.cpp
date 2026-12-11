@@ -17,6 +17,7 @@
 #include <yaclib/runtime/fair_thread_pool.hpp>
 
 #include <array>
+#include <memory>
 #include <utility>
 #include <yaclib_std/thread>
 
@@ -557,6 +558,32 @@ TEST(CoroTask, Check) {
     co_return std::as_const(task).Touch();
   };
   EXPECT_EQ(coro().Get().Ok(), 10);
+}
+
+TEST(CoroTask, DropAwaitedCoroutine) {
+  std::weak_ptr<int> weak;
+  auto coro = [&]() -> yaclib::Task<> {
+    auto task = []() -> yaclib::Task<std::shared_ptr<int>> {
+      co_return std::make_shared<int>(1);
+    }();
+    co_await Await(task);
+    weak = std::as_const(task).Touch().Ok();
+  };
+  EXPECT_TRUE(coro().Get());
+  EXPECT_TRUE(weak.expired());
+}
+
+TEST(CoroTask, DropAwaitedThen) {
+  std::weak_ptr<int> weak;
+  auto coro = [&]() -> yaclib::Task<> {
+    auto task = yaclib::MakeTask().Then([] {
+      return std::make_shared<int>(1);
+    });
+    co_await Await(task);
+    weak = std::as_const(task).Touch().Ok();
+  };
+  EXPECT_TRUE(coro().Get());
+  EXPECT_TRUE(weak.expired());
 }
 
 TEST(CoroTask, CheckCoAwait) {
