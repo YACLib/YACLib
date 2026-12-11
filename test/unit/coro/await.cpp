@@ -157,6 +157,7 @@ TEST(SharedFuture, AwaitManyContinuesOnLastSharedExecutor) {
     co_await yaclib::On(own);
     co_await yaclib::Await(s1, s2);
     co_await yaclib::kYield;
+    co_return{};
   };
   auto f = coro(own, sf1, sf2);
   EXPECT_EQ(own.Drain(), std::size_t{1});
@@ -178,6 +179,7 @@ TEST(SharedFuture, ThenWhileAwaitingCoroutineResumes) {
   auto coro = [](yaclib::ManualExecutor& m, yaclib::SharedFutureOn<int> shared) -> yaclib::Future<> {
     co_await yaclib::On(m);
     std::ignore = co_await shared;
+    co_return{};
   };
   auto f = coro(m, sf);
   EXPECT_EQ(m.Drain(), std::size_t{1});
@@ -203,6 +205,7 @@ TEST(SharedFuture, AwaitStickyReturnsToOwnExecutor) {
   auto coro = [](yaclib::ManualExecutor& own, yaclib::SharedFutureOn<int> shared) -> yaclib::Future<> {
     co_await yaclib::On(own);
     co_await yaclib::AwaitSticky(shared);
+    co_return{};
   };
   auto f = coro(own, sf);
   EXPECT_EQ(own.Drain(), std::size_t{1});
@@ -664,6 +667,7 @@ TEST(CoroTask, DropAwaitedCoroutine) {
     }();
     co_await Await(task);
     weak = std::as_const(task).Touch().Ok();
+    co_return{};
   };
   EXPECT_TRUE(coro().Get());
   EXPECT_TRUE(weak.expired());
@@ -677,6 +681,7 @@ TEST(CoroTask, DropAwaitedThen) {
     });
     co_await Await(task);
     weak = std::as_const(task).Touch().Ok();
+    co_return{};
   };
   EXPECT_TRUE(coro().Get());
   EXPECT_TRUE(weak.expired());

@@ -1,4 +1,5 @@
 #include <util/async_suite.hpp>
+#include <util/before_suspend.hpp>
 #include <util/time.hpp>
 
 #include <yaclib/algo/wait_group.hpp>
@@ -450,6 +451,23 @@ TEST(Mutex, StickyGuard) {
   tp1.Wait();
   tp2.Stop();
   tp2.Wait();
+}
+
+TEST(Mutex, StickyGuardTakesLockFreedBeforeSuspend) {
+  yaclib::Mutex<> m;
+  ASSERT_TRUE(m.TryLock());
+  auto coro = [&]() -> yaclib::Future<> {
+    auto guard = co_await test::util::BeforeSuspend{m.GuardSticky(), [&] {
+                                                      m.UnlockHere();
+                                                    }};
+    EXPECT_TRUE(guard);
+    co_await guard.Unlock();
+    EXPECT_FALSE(guard);
+    co_return{};
+  };
+  EXPECT_TRUE(coro().Get());
+  EXPECT_TRUE(m.TryLock());
+  m.UnlockHere();
 }
 
 }  // namespace

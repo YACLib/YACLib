@@ -10,6 +10,7 @@
 #include <yaclib/async/wait_until.hpp>
 #include <yaclib/exe/submit.hpp>
 #include <yaclib/runtime/fair_thread_pool.hpp>
+#include <yaclib/util/detail/mutex_event.hpp>
 #include <yaclib/util/intrusive_ptr.hpp>
 #include <yaclib/util/result.hpp>
 
@@ -85,6 +86,32 @@ TEST(WaitFor, JustWorks) {
   TestJustWorks<WaitPolicy::For>();
 }
 #endif
+
+namespace {
+
+yaclib::Promise<>* sCompleteAtTimeout = nullptr;
+
+struct CompleteAtTimeout : yaclib::detail::MutexEvent {
+  using MutexEvent::Wait;
+
+  template <typename Rep, typename Period>
+  bool Wait(Token& token, const std::chrono::duration<Rep, Period>& /*timeout_duration*/) noexcept {
+    token.unlock();
+    std::move(*sCompleteAtTimeout).Set();
+    token.lock();
+    return false;
+  }
+};
+
+}  // namespace
+
+TEST(WaitFor, FutureCompletesAtTimeout) {
+  auto [f, p] = yaclib::MakeContract<>();
+  sCompleteAtTimeout = &p;
+  EXPECT_TRUE(yaclib::WaitFor<CompleteAtTimeout>(1ms, f));
+  EXPECT_TRUE(f.Ready());
+  sCompleteAtTimeout = nullptr;
+}
 
 TEST(WaitUntil, JustWorks) {
   TestJustWorks<WaitPolicy::Until>();
