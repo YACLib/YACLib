@@ -29,6 +29,10 @@ class BaseCore : public InlineCore {
     return callback == kEmpty;
   }
 
+  bool Ready() const noexcept {
+    return _callback.load(std::memory_order_acquire) == kResult;
+  }
+
   template <bool Shared>
   void TransferExecutorTo(BaseCore& callback) noexcept {
     if (!callback._executor) {

@@ -12,6 +12,7 @@
 #include <yaclib/coro/await.hpp>
 #include <yaclib/coro/await_on.hpp>
 #include <yaclib/coro/on.hpp>
+#include <yaclib/coro/yield.hpp>
 #include <yaclib/exe/manual.hpp>
 #include <yaclib/lazy/make.hpp>
 #include <yaclib/runtime/fair_thread_pool.hpp>
@@ -86,6 +87,55 @@ TYPED_TEST(AsyncSuite, JustWorksCoAwait) {
 }
 
 constexpr std::string_view kSetString = "aaa-aaa-aaa-aaa-aaa-aaa-aaa-aaa-aaa-aaa-aaa";
+
+TEST(SharedFuture, TwoCoroutinesAwaitOneShared) {
+  auto [sf, sp] = yaclib::MakeSharedContract<int>();
+  auto coro = [](yaclib::SharedFuture<int> shared) -> yaclib::Future<int> {
+    co_return co_await shared;
+  };
+  auto f1 = coro(sf);
+  auto f2 = coro(sf);
+  EXPECT_FALSE(f1.Ready());
+  EXPECT_FALSE(f2.Ready());
+  std::move(sp).Set(21);
+  EXPECT_EQ(std::move(f1).Get().Value(), 21);
+  EXPECT_EQ(std::move(f2).Get().Value(), 21);
+}
+
+TEST(SharedFuture, TwoCoroutinesWaitOneShared) {
+  auto [sf, sp] = yaclib::MakeSharedContract<int>();
+  auto coro = [](yaclib::SharedFuture<int> shared) -> yaclib::Future<int> {
+    co_await yaclib::Await(shared);
+    co_return 1;
+  };
+  auto f1 = coro(sf);
+  auto f2 = coro(sf);
+  EXPECT_FALSE(f1.Ready());
+  EXPECT_FALSE(f2.Ready());
+  std::move(sp).Set(21);
+  EXPECT_EQ(std::move(f1).Get().Value(), 1);
+  EXPECT_EQ(std::move(f2).Get().Value(), 1);
+}
+
+TEST(SharedFuture, TwoCoroutinesInheritSharedExecutor) {
+  yaclib::FairThreadPool tp{1};
+  auto tp_id = yaclib::Run(tp, [] {
+                 return yaclib_std::this_thread::get_id();
+               }).Get();
+  auto [sf, sp] = yaclib::MakeSharedContractOn<int>(tp);
+  auto coro = [](yaclib::SharedFutureOn<int> shared) -> yaclib::Future<yaclib_std::thread::id> {
+    std::ignore = co_await shared;
+    co_await yaclib::kYield;
+    co_return yaclib_std::this_thread::get_id();
+  };
+  auto f1 = coro(sf);
+  auto f2 = coro(sf);
+  std::move(sp).Set(21);
+  EXPECT_EQ(std::move(f1).Get().Value(), std::as_const(tp_id).Value());
+  EXPECT_EQ(std::move(f2).Get().Value(), std::as_const(tp_id).Value());
+  tp.Stop();
+  tp.Wait();
+}
 
 TEST(SharedFuture, JustWorksCoAwaitShared) {
   yaclib::FairThreadPool tp;

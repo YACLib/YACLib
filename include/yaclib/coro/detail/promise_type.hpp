@@ -122,8 +122,11 @@ class PromiseType final : public PromiseTypeBase<V, T, Lazy, Shared> {
   }
 
   YACLIB_INLINE void Impl(InlineCore& caller) noexcept {
-    this->_executor = std::move(DownCast<BaseCore>(caller)._executor);
-    YACLIB_ASSERT(this->_executor != nullptr);
+    const auto& executor = DownCast<BaseCore>(caller)._executor;
+    YACLIB_ASSERT(executor != nullptr);
+    if (this->_executor != executor) {
+      this->_executor = executor;
+    }
   }
   [[nodiscard]] InlineCore* Here(InlineCore& caller) noexcept final {
     Impl(caller);

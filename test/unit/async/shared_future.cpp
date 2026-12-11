@@ -1,5 +1,6 @@
 #include <yaclib/async/contract.hpp>
 #include <yaclib/async/future.hpp>
+#include <yaclib/async/make.hpp>
 #include <yaclib/async/promise.hpp>
 #include <yaclib/async/run.hpp>
 #include <yaclib/async/share.hpp>
@@ -14,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <yaclib_std/atomic>
 #include <yaclib_std/thread>
@@ -598,6 +600,66 @@ TEST(SharedFuture, MultipleWaitDynamic) {
 
   tp.SoftStop();
   tp.Wait();
+}
+
+TEST(SharedFuture, ReadyWithAttachedCallback) {
+  auto [sf, sp] = yaclib::MakeSharedContract<int>();
+  sf.SubscribeInline([](int) {
+  });
+  EXPECT_FALSE(sf.Ready());
+  std::move(sp).Set(kSetInt);
+  EXPECT_TRUE(sf.Ready());
+}
+
+TEST(SharedFuture, ThenInlineUnwrapping) {
+  auto [sf, sp] = yaclib::MakeSharedContract<int>();
+  auto retained = sf;
+  auto f = sf.ThenInline([](int x) {
+    return yaclib::MakeFuture<int>(x + 1);
+  });
+  std::move(sp).Set(kSetInt);
+  EXPECT_EQ(std::move(f).Get().Value(), kSetInt + 1);
+  EXPECT_EQ(retained.Get().Value(), kSetInt);
+}
+
+TEST(SharedFuture, Subscribe) {
+  auto [sf, sp] = yaclib::MakeSharedContract<int>();
+  int attached = 0;
+  int immediate = 0;
+  sf.SubscribeInline([&](int x) {
+    attached = x;
+  });
+  std::move(sp).Set(kSetInt);
+  sf.SubscribeInline([&](int x) {
+    immediate = x;
+  });
+  EXPECT_EQ(attached, kSetInt);
+  EXPECT_EQ(immediate, kSetInt);
+  EXPECT_EQ(sf.Get().Value(), kSetInt);
+}
+
+TEST(SharedFuture, MakeSharedContractOn) {
+  yaclib::ManualExecutor e;
+  auto [sf, sp] = yaclib::MakeSharedContractOn<int>(e);
+  static_assert(std::is_same_v<decltype(sf), yaclib::SharedFutureOn<int>>);
+  auto f = sf.Then([](int x) {
+    return x + 1;
+  });
+  std::move(sp).Set(kSetInt);
+  EXPECT_FALSE(f.Ready());
+  std::ignore = e.Drain();
+  EXPECT_EQ(std::move(f).Get().Value(), kSetInt + 1);
+}
+
+TEST(SharedFuture, DroppedCallbackReleasesCore) {
+  auto [sf, sp] = yaclib::MakeSharedContract<int>();
+  yaclib::FairThreadPool tp{1};
+  tp.HardStop();
+  tp.Wait();
+  sf.Subscribe(tp, [](int) {
+  });
+  std::move(sp).Set(kSetInt);
+  EXPECT_EQ(sf.Get().Value(), kSetInt);
 }
 
 }  // namespace

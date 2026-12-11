@@ -66,7 +66,7 @@ class YACLIB_TRIVIAL_ABI FutureBase {
    */
   [[nodiscard]] bool Ready() const& noexcept {
     YACLIB_ASSERT(Valid());
-    return !_core->Empty();
+    return _core->Ready();
   }
 
   void Get() & = delete;

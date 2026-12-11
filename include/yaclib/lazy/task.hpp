@@ -57,7 +57,7 @@ class YACLIB_TRIVIAL_ABI YACLIB_CORO_AWAIT_ELIDABLE Task final {
    */
   [[nodiscard]] bool Ready() const& noexcept {
     YACLIB_ASSERT(Valid());
-    return !_core->Empty();
+    return _core->Ready();
   }
 
   /**
