@@ -50,7 +50,7 @@ YACLIB_INLINE auto Await(Range&& range) noexcept {
 }
 
 template <typename V, typename T>
-YACLIB_INLINE auto operator co_await(YACLIB_CORO_AWAIT_ELIDABLE_ARGUMENT FutureBase<V, T>&& future) noexcept {
+YACLIB_INLINE auto operator co_await(FutureBase<V, T>&& future) noexcept {
   YACLIB_ASSERT(future.Valid());
   return detail::AwaitSingleAwaiter<false, V, T>{std::move(future.GetCore())};
 }
@@ -62,7 +62,7 @@ YACLIB_INLINE auto operator co_await(const SharedFutureBase<V, T>& future) noexc
 }
 
 template <typename V, typename T>
-YACLIB_INLINE auto operator co_await(YACLIB_CORO_AWAIT_ELIDABLE_ARGUMENT Task<V, T>&& task) noexcept {
+YACLIB_INLINE auto operator co_await(Task<V, T>&& task) noexcept {
   YACLIB_ASSERT(task.Valid());
   return detail::TransferSingleAwaiter{std::move(task.GetCore())};
 }
