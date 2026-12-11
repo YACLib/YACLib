@@ -25,8 +25,7 @@ class BaseCore : public InlineCore {
   };
 
   bool Empty() const noexcept {
-    auto callback = _callback.load(std::memory_order_acquire);
-    return callback == kEmpty;
+    return _callback.load(std::memory_order_acquire) == kEmpty;
   }
 
   bool Ready() const noexcept {
