@@ -135,7 +135,7 @@ class AwaitEvent : public InlineCore, public AtomicCounter<NopeBase, NopeDeleter
   }
 
  private:
-  template <bool SymmetricTransfer>
+  template <bool SymmetricTransfer, bool Shared>
   [[nodiscard]] YACLIB_INLINE auto Impl(InlineCore& caller) noexcept {
     if (!this->SubEqual(1)) {
       return Noop<SymmetricTransfer>();
@@ -147,7 +147,8 @@ class AwaitEvent : public InlineCore, public AtomicCounter<NopeBase, NopeDeleter
     } else if constexpr (SymmetricTransfer) {
       return Step<true>(caller, *static_cast<InlineCore*>(next));
     } else {
-      [[maybe_unused]] auto* curr = static_cast<InlineCore*>(next)->Here(caller);
+      auto& promise = *static_cast<InlineCore*>(next);
+      [[maybe_unused]] auto* curr = Shared ? promise.HereShared(caller) : promise.Here(caller);
       YACLIB_ASSERT(curr == nullptr);
       return Noop<false>();
     }
@@ -155,12 +156,15 @@ class AwaitEvent : public InlineCore, public AtomicCounter<NopeBase, NopeDeleter
 
  public:
   [[nodiscard]] InlineCore* Here(InlineCore& caller) noexcept final {
-    return Impl<false>(caller);
+    return Impl<false, false>(caller);
+  }
+  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept final {
+    return Impl<false, true>(caller);
   }
 
 #if YACLIB_SYMMETRIC_TRANSFER != 0
   [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& caller) noexcept final {
-    return Impl<true>(caller);
+    return Impl<true, false>(caller);
   }
 #endif
 };

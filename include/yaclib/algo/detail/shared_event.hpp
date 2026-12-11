@@ -23,8 +23,12 @@ struct EventHelperCallback final : InlineCore {
   EventHelperCallback(Event* event) : event{event} {
   }
 
-  [[nodiscard]] InlineCore* Here(InlineCore& caller) noexcept {
-    return event->GetCall().Here(caller);
+  [[nodiscard]] InlineCore* Here(InlineCore&) noexcept final {
+    YACLIB_PURE_VIRTUAL();
+    return nullptr;
+  }
+  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept final {
+    return event->GetCall().HereShared(caller);
   }
 
   // TODO(ocelaiwo): For now shared futures never do symmetric transfer

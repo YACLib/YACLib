@@ -130,6 +130,10 @@ class PromiseType final : public PromiseTypeBase<V, T, Lazy, Shared> {
     Call();
     return nullptr;
   }
+  [[nodiscard]] InlineCore* HereShared(InlineCore&) noexcept final {
+    Call();
+    return nullptr;
+  }
 #if YACLIB_SYMMETRIC_TRANSFER != 0
   [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& caller) noexcept final {
     Impl(caller);
