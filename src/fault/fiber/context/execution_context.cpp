@@ -143,8 +143,7 @@ void ExecutionContext::Exit(ExecutionContext& other) {
 #  ifdef YACLIB_ASAN
   __sanitizer_start_switch_fiber(nullptr, other._stack, other._size);
 #  endif
-  void* unused = nullptr;
-  YaclibSwitchContext(&unused, other._sp);
+  YaclibSwitchContext(&_sp, other._sp);
   std::abort();
 }
 
