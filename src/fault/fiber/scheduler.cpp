@@ -1,19 +1,96 @@
 #include <fault/util.hpp>
-
 #include <yaclib/fault/config.hpp>
 #include <yaclib/fault/detail/fiber/scheduler.hpp>
 
+#include <cinttypes>
 #include <cstdio>
+#include <cstdlib>
 
 namespace yaclib::fault {
 
 static Scheduler* sCurrentScheduler = nullptr;
 static thread_local detail::fiber::FiberBase* sCurrent = nullptr;
 static std::uint32_t sTickLength = 10;
+static constexpr std::uint32_t kSpuriousOdds = 16;
+static std::uint32_t sSpuriousOdds = kSpuriousOdds;
+
+static const char* Name(Decision decision) noexcept {
+  switch (decision) {
+    case Decision::Next:
+      return "next";
+    case Decision::Wake:
+      return "wake";
+    case Decision::SpuriousWakeup:
+      return "spurious wakeup";
+    case Decision::TryFailure:
+      return "try failure";
+    case Decision::Random:
+      return "random";
+  }
+  return "?";
+}
+
+std::uint64_t Mix(std::uint64_t value) noexcept {
+  value += 0x9E3779B97F4A7C15;
+  value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9;
+  value = (value ^ (value >> 27)) * 0x94D049BB133111EB;
+  return value ^ (value >> 31);
+}
+
+std::uint64_t Scheduler::Decide(Decision decision, std::uint64_t n) noexcept {
+  YACLIB_ASSERT(n != 0);
+  if (n == 1) {
+    return 0;
+  }
+  _random += 0x9E3779B97F4A7C15;
+  const auto value = Mix(_random) % n;
+  ++_decisions;
+  if (_log) {
+    std::fprintf(stderr, "yaclib_std: decision %" PRIu64 ": fiber %" PRIu64 " %s %" PRIu64 " of %" PRIu64 "\n",
+                 _decisions, GetId(), Name(decision), value, n);
+  }
+  return value;
+}
+
+void Scheduler::Reseed(std::uint64_t seed) noexcept {
+  _random = seed;
+}
+
+void Scheduler::BeginTest(std::string_view test, std::uint64_t seed, bool log) {
+  YACLIB_ASSERT(_queue.Empty());
+  _test = test;
+  _log = log;
+  _decisions = 0;
+  _seed = seed;
+  _random = seed;
+  sSpuriousOdds = kSpuriousOdds;
+  if (_sleep_list.empty()) {
+    _time = 0;
+  }
+  detail::fiber::FiberBase::ResetIds();
+}
+
+std::string Scheduler::Token() const {
+  char seed[17];
+  std::snprintf(seed, sizeof(seed), "%016" PRIx64, _seed);
+  return _test + "@" + seed;
+}
+
+std::uint64_t Scheduler::Decisions() const noexcept {
+  return _decisions;
+}
+
+void Scheduler::SetSpuriousOdds(std::uint32_t odds) noexcept {
+  sSpuriousOdds = odds;
+}
+
+std::uint32_t Scheduler::GetSpuriousOdds() noexcept {
+  return sSpuriousOdds;
+}
 
 detail::fiber::FiberBase* Scheduler::GetNext() {
   YACLIB_DEBUG(_queue.Empty(), "Queue can't be empty");
-  auto* next = PollRandomElementFromList(_queue);
+  auto* next = detail::fiber::PollRandomElementFromList(_queue, Decision::Next);
   return static_cast<detail::fiber::FiberBase*>(static_cast<detail::fiber::BiNodeScheduler*>(next));
 }
 
@@ -97,6 +174,25 @@ void Scheduler::RunLoop() {
     }
   }
   sCurrent = nullptr;
+  for (const auto* fiber : detail::fiber::FiberBase::All()) {
+    if (fiber->GetState() != detail::fiber::Completed) {
+      ReportDeadlock();
+    }
+  }
+}
+
+void Scheduler::ReportDeadlock() const {
+  std::fprintf(stderr, "yaclib_std: deadlock, no fiber can run; replay with YACLIB_STD_REPLAY=%s\n", Token().c_str());
+  for (const auto* fiber : detail::fiber::FiberBase::All()) {
+    if (fiber->GetState() == detail::fiber::Completed) {
+      continue;
+    }
+    const auto& blocking = fiber->GetBlocking();
+    std::fprintf(stderr, "  fiber %" PRIu64 " blocked in %s on %p\n", fiber->GetId(),
+                 blocking.what != nullptr ? blocking.what : "an unknown wait", blocking.object);
+  }
+  std::fflush(stderr);
+  std::abort();
 }
 
 void Scheduler::RescheduleCurrent() {
@@ -131,22 +227,12 @@ void Scheduler::SleepPreemptive(std::uint64_t ns) {
 }
 
 }  // namespace yaclib::fault
+
 namespace yaclib::detail::fiber {
 
-static std::uint32_t sRandomListPick = 10;
-
-void SetRandomListPick(std::uint32_t k) noexcept {
-  sRandomListPick = k;
-}
-
-Node* PollRandomElementFromList(BiList& list) {
-  auto rand_pos = detail::GetRandNumber(2 * sRandomListPick);
-  auto reversed = false;
-  if (rand_pos >= sRandomListPick) {
-    reversed = true;
-    rand_pos -= sRandomListPick;
-  }
-  auto* next = list.GetElement(rand_pos, reversed);
+Node* PollRandomElementFromList(BiList& list, fault::Decision decision) {
+  const auto index = fault::Scheduler::GetScheduler()->Decide(decision, list.Size());
+  auto* next = list.GetElement(index, false);
   next->Erase();
   return next;
 }

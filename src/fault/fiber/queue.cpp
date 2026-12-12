@@ -1,18 +1,19 @@
-#include <fault/util.hpp>
-
 #include <yaclib/fault/detail/fiber/queue.hpp>
 
 namespace yaclib::detail::fiber {
 
-WaitStatus FiberQueue::Wait(NoTimeoutTag) {
+WaitStatus FiberQueue::Wait(NoTimeoutTag, const char* what) {
   auto* fiber = fault::Scheduler::Current();
   _queue.PushBack(static_cast<BiNodeWaitQueue*>(fiber));
+  fiber->SetBlocking(what, this);
 
-  if (yaclib::detail::GetRandNumber(16) == 0) {
+  const auto odds = fault::Scheduler::GetSpuriousOdds();
+  if (odds != 0 && fault::Scheduler::GetScheduler()->Decide(fault::Decision::SpuriousWakeup, odds) == 0) {
     NotifyOne();
   }
 
   fault::Scheduler::Suspend();
+  fiber->SetBlocking(nullptr, nullptr);
   return WaitStatus::Ready;
 }
 
@@ -29,7 +30,8 @@ void FiberQueue::NotifyOne() {
   if (_queue.Empty()) {
     return;
   }
-  auto* fiber = static_cast<FiberBase*>(static_cast<BiNodeWaitQueue*>(PollRandomElementFromList(_queue)));
+  auto* fiber =
+    static_cast<FiberBase*>(static_cast<BiNodeWaitQueue*>(PollRandomElementFromList(_queue, fault::Decision::Wake)));
   ScheduleAndRemove(fiber);
 }
 

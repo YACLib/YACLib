@@ -38,11 +38,7 @@ namespace fiber {
  */
 void SetFaultTickLength(std::uint32_t ns) noexcept;
 
-/**
- * Sets the length of scheduler queue prefix and suffix from which the next schedule candidate will be chosen.
- * Default is 10.
- */
-void SetFaultRandomListPick(std::uint32_t k) noexcept;
+void SetSpuriousOdds(std::uint32_t odds) noexcept;
 
 /**
  * Sets fiber stack size for fault injection in pages.
@@ -61,16 +57,6 @@ void SetStackCacheSize(std::uint32_t c) noexcept;
  * Default equals to std::thread::hardware_concurrency.
  */
 void SetHardwareConcurrency(std::uint32_t c) noexcept;
-
-/**
- * @return current random count for fiber-based execution
- */
-std::uint64_t GetFaultRandomCount() noexcept;
-
-/**
- * Forwards random count for fiber-based execution to supplied one
- */
-void ForwardToFaultRandomCount(std::uint64_t random_count) noexcept;
 
 /**
  * @return current injector state

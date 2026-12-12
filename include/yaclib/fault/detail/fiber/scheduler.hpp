@@ -8,22 +8,26 @@
 #include <yaclib/log.hpp>
 
 #include <chrono>
+#include <cstdint>
 #include <map>
+#include <string>
+#include <string_view>
 
-namespace yaclib::detail::fiber {
-
-class FiberQueue;
-
-void SetRandomListPick(std::uint32_t k) noexcept;
-
-Node* PollRandomElementFromList(BiList& list);
-
-}  // namespace yaclib::detail::fiber
 namespace yaclib::fault {
+
+enum class Decision : std::uint8_t {
+  Next,
+  Wake,
+  SpuriousWakeup,
+  TryFailure,
+  Random,
+};
 
 class Scheduler final {
  public:
   static void SetTickLength(std::uint32_t tick) noexcept;
+  static void SetSpuriousOdds(std::uint32_t odds) noexcept;
+  [[nodiscard]] static std::uint32_t GetSpuriousOdds() noexcept;
 
   [[nodiscard]] bool IsRunning() const noexcept;
 
@@ -47,6 +51,16 @@ class Scheduler final {
 
   static void Suspend();
 
+  std::uint64_t Decide(Decision decision, std::uint64_t n) noexcept;
+
+  void Reseed(std::uint64_t seed) noexcept;
+
+  void BeginTest(std::string_view test, std::uint64_t seed, bool log);
+
+  [[nodiscard]] std::string Token() const;
+
+  [[nodiscard]] std::uint64_t Decisions() const noexcept;
+
  private:
   void AdvanceTime() noexcept;
 
@@ -58,14 +72,25 @@ class Scheduler final {
 
   void WakeUpNeeded() noexcept;
 
-  std::uint32_t _random_list_pick = 10;
+  [[noreturn]] void ReportDeadlock() const;
 
-  // TODO(myannyax) priority queue?
   std::map<std::uint64_t, detail::fiber::BiList> _sleep_list;
-  // TODO(myannyax) priority queue?
   detail::fiber::BiList _queue;
   std::uint64_t _time{0};
+  std::uint64_t _seed{0};
+  std::uint64_t _random{0};
+  std::uint64_t _decisions{0};
+  std::string _test;
+  bool _log{false};
   bool _running{false};
 };
 
+std::uint64_t Mix(std::uint64_t value) noexcept;
+
 }  // namespace yaclib::fault
+
+namespace yaclib::detail::fiber {
+
+Node* PollRandomElementFromList(BiList& list, fault::Decision decision);
+
+}  // namespace yaclib::detail::fiber

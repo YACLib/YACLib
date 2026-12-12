@@ -16,6 +16,14 @@ bool BiList::Empty() const noexcept {
   return _head.next == &_head;
 }
 
+std::size_t BiList::Size() const noexcept {
+  std::size_t size = 0;
+  for (const auto* node = _head.next; node != &_head; node = node->next) {
+    ++size;
+  }
+  return size;
+}
+
 BiList::BiList(BiList&& other) noexcept {
   if (this == &other || other.Empty()) {
     return;

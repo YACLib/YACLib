@@ -1,5 +1,6 @@
 #include <yaclib/fault/detail/fiber/fiber_base.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <utility>
 
@@ -9,11 +10,37 @@ static FiberBase::Id sNextId = 1;
 
 static DefaultAllocator sAllocator;
 
+static std::vector<FiberBase*> sAll;
+
 FiberBase::FiberBase() : _stack{sAllocator}, _id{++sNextId} {
+  sAll.push_back(this);
+}
+
+FiberBase::~FiberBase() {
+  sAll.erase(std::find(sAll.begin(), sAll.end(), this));
 }
 
 FiberBase::Id FiberBase::GetId() const noexcept {
   return _id;
+}
+
+void FiberBase::SetBlocking(const char* what, const void* object) noexcept {
+  _blocking = {what, object};
+}
+
+const Blocking& FiberBase::GetBlocking() const noexcept {
+  return _blocking;
+}
+
+const std::vector<FiberBase*>& FiberBase::All() noexcept {
+  return sAll;
+}
+
+void FiberBase::ResetIds() noexcept {
+  sNextId = 1;
+  for (auto* fiber : sAll) {
+    sNextId = std::max(sNextId, fiber->_id);
+  }
 }
 
 void FiberBase::Resume() {
@@ -47,7 +74,7 @@ void FiberBase::Exit() {
   _context.Exit(_caller_context);
 }
 
-FiberState FiberBase::GetState() noexcept {
+FiberState FiberBase::GetState() const noexcept {
   return _state;
 }
 

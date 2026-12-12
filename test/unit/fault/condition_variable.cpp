@@ -65,7 +65,7 @@ TEST(FiberConditionVariable, spurious_wakeup) {
   yaclib_std::thread t([&mutex, &cv, &ready, &predicate_calls] {
     std::unique_lock lock(mutex);
 
-    yaclib::SetSeed(6);
+    yaclib::fiber::SetSpuriousOdds(1);
 
     cv.wait(lock, [&ready, &predicate_calls] {
       ++predicate_calls;

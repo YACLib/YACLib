@@ -17,7 +17,7 @@ class FiberQueue final {
   FiberQueue(FiberQueue&& other) = default;
   FiberQueue& operator=(FiberQueue&& other) noexcept;
 
-  WaitStatus Wait(NoTimeoutTag);
+  WaitStatus Wait(NoTimeoutTag, const char* what = "a wait queue");
 
   template <typename Rep, typename Period>
   WaitStatus Wait(const std::chrono::duration<Rep, Period>& duration) {
@@ -29,9 +29,11 @@ class FiberQueue final {
     auto* fiber = fault::Scheduler::Current();
     auto* queue_node = static_cast<BiNodeWaitQueue*>(fiber);
     _queue.PushBack(queue_node);
+    fiber->SetBlocking("a timed wait", this);
     auto* scheduler = fault::Scheduler::GetScheduler();
     scheduler->SleepPreemptive(
       std::chrono::duration_cast<std::chrono::nanoseconds>(time_point.time_since_epoch()).count());
+    fiber->SetBlocking(nullptr, nullptr);
     bool res = queue_node->Erase();
     return res ? WaitStatus::Timeout : WaitStatus::Ready;
   }
