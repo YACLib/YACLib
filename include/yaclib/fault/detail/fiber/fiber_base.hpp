@@ -64,6 +64,8 @@ class FiberBase : public BiNodeScheduler, public BiNodeWaitQueue {
 
   void SetTLS(std::uint64_t id, void* value);
 
+  void ClearTLS() noexcept;
+
   static IStackAllocator& GetAllocator() noexcept;
 
   virtual ~FiberBase();

@@ -102,6 +102,10 @@ void FiberBase::SetTLS(std::uint64_t id, void* value) {
   _tls[id] = value;
 }
 
+void FiberBase::ClearTLS() noexcept {
+  _tls.clear();
+}
+
 IStackAllocator& FiberBase::GetAllocator() noexcept {
   return sAllocator;
 }

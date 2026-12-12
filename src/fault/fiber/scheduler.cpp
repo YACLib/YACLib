@@ -70,6 +70,9 @@ void Scheduler::BeginTest(std::string_view test, std::uint64_t seed, bool log) {
   if (_sleep_list.empty()) {
     _time = 0;
   }
+  if (sCurrent != nullptr) {
+    sCurrent->ClearTLS();
+  }
   detail::fiber::FiberBase::ResetIds();
 }
 
