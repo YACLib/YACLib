@@ -96,6 +96,9 @@ namespace yaclib::detail::fiber {
 void ExecutionContext::Setup(Allocation stack, Trampoline trampoline, void* arg) {
   _stack = stack.start;
   _size = stack.size;
+#  ifdef YACLIB_ASAN
+  __asan_unpoison_memory_region(stack.start, stack.size);
+#  endif
   const auto top = (reinterpret_cast<std::uintptr_t>(stack.start) + stack.size) & ~std::uintptr_t{15};
   auto* frame = reinterpret_cast<void**>(top);
 #  if defined(__x86_64__)
