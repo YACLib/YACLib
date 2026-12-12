@@ -32,6 +32,8 @@ class BiList final {
 
   [[nodiscard]] std::size_t Size() const noexcept;
 
+  [[nodiscard]] std::size_t IndexOf(const Node* node) const noexcept;
+
   [[nodiscard]] Node* GetElement(std::size_t ind, bool reversed) const noexcept;
 
  private:

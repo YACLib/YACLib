@@ -24,6 +24,16 @@ std::size_t BiList::Size() const noexcept {
   return size;
 }
 
+std::size_t BiList::IndexOf(const Node* node) const noexcept {
+  std::size_t index = 0;
+  for (const auto* it = _head.next; it != &_head; it = it->next, ++index) {
+    if (it == node) {
+      return index;
+    }
+  }
+  return index;
+}
+
 BiList::BiList(BiList&& other) noexcept {
   if (this == &other || other.Empty()) {
     return;

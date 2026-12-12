@@ -28,6 +28,7 @@ namespace test {
 struct Replay final {
   std::string test;
   std::uint64_t seed = 0;
+  std::optional<yaclib::fault::Dfs> dfs;
 };
 
 std::optional<Replay> ReadReplay() {
@@ -38,10 +39,29 @@ std::optional<Replay> ReadReplay() {
   std::string_view view = token;
   const auto at = view.rfind('@');
   if (at == std::string_view::npos) {
-    std::cerr << "yaclib_std: YACLIB_STD_REPLAY must be <test>@<seed>, got " << view << "\n";
+    std::cerr << "yaclib_std: YACLIB_STD_REPLAY must be <test>@<seed> or <test>@dfs<bound>:<path>, got " << view
+              << "\n";
     std::exit(EXIT_FAILURE);
   }
-  return Replay{std::string{view.substr(0, at)}, std::stoull(std::string{view.substr(at + 1)}, nullptr, 16)};
+  Replay replay{std::string{view.substr(0, at)}};
+  const auto schedule = view.substr(at + 1);
+  if (schedule.substr(0, 3) == "dfs") {
+    const auto colon = schedule.find(':');
+    replay.dfs.emplace(static_cast<std::uint32_t>(std::stoul(std::string{schedule.substr(3, colon - 3)})));
+    replay.dfs->Load(schedule.substr(colon + 1));
+  } else {
+    replay.seed = std::stoull(std::string{schedule}, nullptr, 16);
+  }
+  return replay;
+}
+
+std::optional<std::uint32_t> ReadDfs() {
+  const char* search = std::getenv("YACLIB_STD_SEARCH");
+  if (search == nullptr || std::string_view{search} != "dfs") {
+    return std::nullopt;
+  }
+  const char* preemptions = std::getenv("YACLIB_STD_PREEMPTIONS");
+  return preemptions != nullptr ? static_cast<std::uint32_t>(std::stoul(preemptions)) : 2;
 }
 
 std::uint64_t ReadSeed() {
@@ -62,8 +82,9 @@ std::uint64_t Hash(std::string_view text) noexcept {
 
 class SimulationListener final : public ::testing::EmptyTestEventListener {
  public:
-  SimulationListener(std::uint64_t seed, std::optional<Replay> replay, bool check_determinism)
-    : _seed{seed}, _replay{std::move(replay)}, _check_determinism{check_determinism} {
+  SimulationListener(std::uint64_t seed, std::optional<Replay> replay, bool check_determinism,
+                     std::optional<std::uint32_t> dfs)
+    : _seed{seed}, _replay{std::move(replay)}, _dfs{dfs}, _check_determinism{check_determinism} {
   }
 
   [[nodiscard]] bool FoundNondeterminism() const noexcept {
@@ -78,10 +99,16 @@ class SimulationListener final : public ::testing::EmptyTestEventListener {
     auto name = std::string{info.test_suite_name()} + "." + info.name();
     auto seed = yaclib::fault::Mix(_iteration_seed ^ Hash(Key(info)));
     const bool replay = _replay && _replay->test == name;
+    yaclib::fault::Dfs* dfs = nullptr;
     if (replay) {
       seed = _replay->seed;
+      if (_replay->dfs) {
+        dfs = &*_replay->dfs;
+      }
+    } else if (_dfs) {
+      dfs = &_searches.try_emplace(Key(info), *_dfs).first->second;
     }
-    yaclib::fault::Scheduler::GetScheduler()->BeginTest(name, seed, replay);
+    yaclib::fault::Scheduler::GetScheduler()->BeginTest(name, seed, replay, dfs);
     yaclib::SetFaultFrequency(2 + static_cast<std::uint32_t>(seed % 4));
   }
 
@@ -89,6 +116,20 @@ class SimulationListener final : public ::testing::EmptyTestEventListener {
     const auto& scheduler = *yaclib::fault::Scheduler::GetScheduler();
     if (info.result()->Failed()) {
       std::cerr << "yaclib_std: replay with YACLIB_STD_REPLAY=" << scheduler.Token() << "\n";
+    }
+    if (const auto it = _searches.find(Key(info)); it != _searches.end()) {
+      auto& dfs = it->second;
+      if (dfs.Diverged()) {
+        std::cerr << "yaclib_std: " << it->first << " took a different path on the same choices, so something "
+                  << "outside the simulation steers it\n";
+        _nondeterministic = true;
+      }
+      if (!dfs.Backtrack()) {
+        std::cerr << "yaclib_std: " << it->first << " explored all " << dfs.Schedules() << " schedules with at most "
+                  << dfs.Preemptions() << " preemptions\n";
+        _searches.erase(it);
+        _searches.try_emplace(Key(info), *_dfs);
+      }
     }
     if (_check_determinism) {
       const auto [it, inserted] = _digests.try_emplace(Key(info), scheduler.Digest());
@@ -108,6 +149,8 @@ class SimulationListener final : public ::testing::EmptyTestEventListener {
   std::uint64_t _seed;
   std::uint64_t _iteration_seed = 0;
   std::optional<Replay> _replay;
+  std::optional<std::uint32_t> _dfs;
+  std::map<std::string, yaclib::fault::Dfs> _searches;
   std::map<std::string, std::uint64_t> _digests;
   bool _check_determinism;
   bool _nondeterministic = false;
@@ -206,8 +249,8 @@ int main(int argc, char** argv) {
   }
   const auto seed = test::ReadSeed();
   std::cerr << "yaclib_std: seed " << std::hex << seed << std::dec << ", rerun with YACLIB_STD_SEED\n";
-  auto* listener =
-    new test::SimulationListener{seed, std::move(replay), std::getenv("YACLIB_STD_DETCHECK") != nullptr};
+  auto* listener = new test::SimulationListener{seed, std::move(replay), std::getenv("YACLIB_STD_DETCHECK") != nullptr,
+                                                test::ReadDfs()};
   ::testing::UnitTest::GetInstance()->listeners().Append(listener);
   yaclib::fault::Scheduler scheduler;
   yaclib::fault::Scheduler::Set(&scheduler);

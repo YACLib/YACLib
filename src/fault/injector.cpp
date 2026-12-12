@@ -2,6 +2,10 @@
 
 #include <yaclib/fault/injector.hpp>
 
+#if YACLIB_FAULT == 2
+#  include <yaclib/fault/detail/fiber/scheduler.hpp>
+#endif
+
 #include <yaclib_std/thread>
 
 namespace yaclib::detail {
@@ -27,6 +31,11 @@ bool Injector::NeedInject() noexcept {
   if (_pause) {
     return false;
   }
+#if YACLIB_FAULT == 2
+  if (auto* scheduler = fault::Scheduler::GetScheduler(); scheduler != nullptr && scheduler->Exhaustive()) {
+    return true;
+  }
+#endif
   if (_count.fetch_add(1, std::memory_order_relaxed) >= sYieldFrequency) {
     Reset();
     return true;
