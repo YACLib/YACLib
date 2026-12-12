@@ -97,6 +97,7 @@ if(YACLIB_FAULT STREQUAL "FIBER")
         unit/fault/mutexes
         unit/fault/thread_local
         unit/fault/condition_variable
+        unit/fault/simulation
     )
 endif()
 

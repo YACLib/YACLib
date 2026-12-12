@@ -2,6 +2,7 @@
 
 #include <yaclib/fault/config.hpp>
 #include <yaclib/fault/detail/fiber/scheduler.hpp>
+#include <yaclib/fault/injector.hpp>
 
 #include <cinttypes>
 #include <cstdio>
@@ -65,6 +66,7 @@ void Scheduler::BeginTest(std::string_view test, std::uint64_t seed, bool log) {
   _seed = seed;
   _random = seed;
   sSpuriousOdds = kSpuriousOdds;
+  GetInjector()->SetState(0);
   if (_sleep_list.empty()) {
     _time = 0;
   }

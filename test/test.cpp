@@ -77,7 +77,6 @@ class SimulationListener final : public ::testing::EmptyTestEventListener {
     }
     yaclib::fault::Scheduler::GetScheduler()->BeginTest(name, seed, replay);
     yaclib::SetFaultFrequency(2 + static_cast<std::uint32_t>(seed % 4));
-    yaclib::fiber::SetInjectorState(0);
   }
 
   void OnTestEnd(const testing::TestInfo& info) override {
