@@ -42,10 +42,12 @@ std::uint64_t Mix(std::uint64_t value) noexcept {
 std::uint64_t Scheduler::Decide(Decision decision, std::uint64_t n) noexcept {
   YACLIB_ASSERT(n != 0);
   if (n == 1) {
+    _digest = Mix(_digest ^ static_cast<std::uint64_t>(decision));
     return 0;
   }
   _random += 0x9E3779B97F4A7C15;
   const auto value = Mix(_random) % n;
+  _digest = Mix(_digest ^ (value << 8U) ^ (n << 32U) ^ static_cast<std::uint64_t>(decision));
   ++_decisions;
   if (_log) {
     std::fprintf(stderr, "yaclib_std: decision %" PRIu64 ": fiber %" PRIu64 " %s %" PRIu64 " of %" PRIu64 "\n",
@@ -63,6 +65,7 @@ void Scheduler::BeginTest(std::string_view test, std::uint64_t seed, bool log) {
   _test = test;
   _log = log;
   _decisions = 0;
+  _digest = 0;
   _seed = seed;
   _random = seed;
   sSpuriousOdds = kSpuriousOdds;
@@ -84,6 +87,10 @@ std::string Scheduler::Token() const {
 
 std::uint64_t Scheduler::Decisions() const noexcept {
   return _decisions;
+}
+
+std::uint64_t Scheduler::Digest() const noexcept {
+  return _digest;
 }
 
 void Scheduler::SetSpuriousOdds(std::uint32_t odds) noexcept {

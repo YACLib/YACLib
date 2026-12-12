@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <random>
 #include <string>
@@ -61,16 +62,21 @@ std::uint64_t Hash(std::string_view text) noexcept {
 
 class SimulationListener final : public ::testing::EmptyTestEventListener {
  public:
-  SimulationListener(std::uint64_t seed, std::optional<Replay> replay) : _seed{seed}, _replay{std::move(replay)} {
+  SimulationListener(std::uint64_t seed, std::optional<Replay> replay, bool check_determinism)
+    : _seed{seed}, _replay{std::move(replay)}, _check_determinism{check_determinism} {
+  }
+
+  [[nodiscard]] bool FoundNondeterminism() const noexcept {
+    return _nondeterministic;
   }
 
   void OnTestIterationStart(const testing::UnitTest& /*unit_test*/, int iteration) override {
-    _iteration_seed = yaclib::fault::Mix(_seed + static_cast<std::uint64_t>(iteration));
+    _iteration_seed = _check_determinism ? _seed : yaclib::fault::Mix(_seed + static_cast<std::uint64_t>(iteration));
   }
 
   void OnTestStart(const testing::TestInfo& info) override {
     auto name = std::string{info.test_suite_name()} + "." + info.name();
-    auto seed = yaclib::fault::Mix(_iteration_seed ^ Hash(name));
+    auto seed = yaclib::fault::Mix(_iteration_seed ^ Hash(Key(info)));
     const bool replay = _replay && _replay->test == name;
     if (replay) {
       seed = _replay->seed;
@@ -80,16 +86,31 @@ class SimulationListener final : public ::testing::EmptyTestEventListener {
   }
 
   void OnTestEnd(const testing::TestInfo& info) override {
+    const auto& scheduler = *yaclib::fault::Scheduler::GetScheduler();
     if (info.result()->Failed()) {
-      std::cerr << "yaclib_std: replay with YACLIB_STD_REPLAY=" << yaclib::fault::Scheduler::GetScheduler()->Token()
-                << "\n";
+      std::cerr << "yaclib_std: replay with YACLIB_STD_REPLAY=" << scheduler.Token() << "\n";
+    }
+    if (_check_determinism) {
+      const auto [it, inserted] = _digests.try_emplace(Key(info), scheduler.Digest());
+      if (!inserted && it->second != scheduler.Digest()) {
+        std::cerr << "yaclib_std: " << it->first << " made different decisions on the same seed, so something "
+                  << "outside the simulation steers it; replay with YACLIB_STD_REPLAY=" << scheduler.Token() << "\n";
+        _nondeterministic = true;
+      }
     }
   }
 
  private:
+  static std::string Key(const testing::TestInfo& info) {
+    return std::string{info.test_suite_name()} + "." + info.name() + ":" + std::to_string(info.line());
+  }
+
   std::uint64_t _seed;
   std::uint64_t _iteration_seed = 0;
   std::optional<Replay> _replay;
+  std::map<std::string, std::uint64_t> _digests;
+  bool _check_determinism;
+  bool _nondeterministic = false;
 };
 #endif
 
@@ -185,7 +206,9 @@ int main(int argc, char** argv) {
   }
   const auto seed = test::ReadSeed();
   std::cerr << "yaclib_std: seed " << std::hex << seed << std::dec << ", rerun with YACLIB_STD_SEED\n";
-  ::testing::UnitTest::GetInstance()->listeners().Append(new test::SimulationListener{seed, std::move(replay)});
+  auto* listener =
+    new test::SimulationListener{seed, std::move(replay), std::getenv("YACLIB_STD_DETCHECK") != nullptr};
+  ::testing::UnitTest::GetInstance()->listeners().Append(listener);
   yaclib::fault::Scheduler scheduler;
   yaclib::fault::Scheduler::Set(&scheduler);
   yaclib_std::thread tests([&]() {
@@ -193,6 +216,9 @@ int main(int argc, char** argv) {
   });
   tests.join();
   YACLIB_DEBUG(scheduler.IsRunning(), "scheduler is still running when tests are finished");
+  if (listener->FoundNondeterminism()) {
+    result = EXIT_FAILURE;
+  }
 #else
   result = RUN_ALL_TESTS();
 #endif

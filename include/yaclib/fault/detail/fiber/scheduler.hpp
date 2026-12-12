@@ -61,6 +61,8 @@ class Scheduler final {
 
   [[nodiscard]] std::uint64_t Decisions() const noexcept;
 
+  [[nodiscard]] std::uint64_t Digest() const noexcept;
+
  private:
   void AdvanceTime() noexcept;
 
@@ -80,6 +82,7 @@ class Scheduler final {
   std::uint64_t _seed{0};
   std::uint64_t _random{0};
   std::uint64_t _decisions{0};
+  std::uint64_t _digest{0};
   std::string _test;
   bool _log{false};
   bool _running{false};
