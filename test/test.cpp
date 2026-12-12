@@ -29,6 +29,7 @@ struct Replay final {
   std::string test;
   std::uint64_t seed = 0;
   std::optional<yaclib::fault::Dfs> dfs;
+  std::optional<yaclib::fault::Pct> pct;
 };
 
 std::optional<Replay> ReadReplay() {
@@ -45,23 +46,44 @@ std::optional<Replay> ReadReplay() {
   }
   Replay replay{std::string{view.substr(0, at)}};
   const auto schedule = view.substr(at + 1);
+  const auto colon = schedule.find(':');
   if (schedule.substr(0, 3) == "dfs") {
-    const auto colon = schedule.find(':');
     replay.dfs.emplace(static_cast<std::uint32_t>(std::stoul(std::string{schedule.substr(3, colon - 3)})));
     replay.dfs->Load(schedule.substr(colon + 1));
+  } else if (schedule.substr(0, 3) == "pct") {
+    const auto parameters = schedule.substr(3, colon - 3);
+    const auto dot = parameters.find('.');
+    replay.pct.emplace(static_cast<std::uint32_t>(std::stoul(std::string{parameters.substr(0, dot)})),
+                       std::stoull(std::string{parameters.substr(dot + 1)}));
+    replay.seed = std::stoull(std::string{schedule.substr(colon + 1)}, nullptr, 16);
   } else {
     replay.seed = std::stoull(std::string{schedule}, nullptr, 16);
   }
   return replay;
 }
 
-std::optional<std::uint32_t> ReadDfs() {
+std::string_view ReadSearch() {
   const char* search = std::getenv("YACLIB_STD_SEARCH");
-  if (search == nullptr || std::string_view{search} != "dfs") {
+  return search != nullptr ? search : "random";
+}
+
+std::uint32_t ReadNumber(const char* name, std::uint32_t value) {
+  const char* text = std::getenv(name);
+  return text != nullptr ? static_cast<std::uint32_t>(std::stoul(text)) : value;
+}
+
+std::optional<std::uint32_t> ReadDfs() {
+  if (ReadSearch() != "dfs") {
     return std::nullopt;
   }
-  const char* preemptions = std::getenv("YACLIB_STD_PREEMPTIONS");
-  return preemptions != nullptr ? static_cast<std::uint32_t>(std::stoul(preemptions)) : 2;
+  return ReadNumber("YACLIB_STD_PREEMPTIONS", 2);
+}
+
+std::optional<std::uint32_t> ReadPct() {
+  if (ReadSearch() != "pct") {
+    return std::nullopt;
+  }
+  return ReadNumber("YACLIB_STD_PCT_DEPTH", 3);
 }
 
 std::uint64_t ReadSeed() {
@@ -83,8 +105,8 @@ std::uint64_t Hash(std::string_view text) noexcept {
 class SimulationListener final : public ::testing::EmptyTestEventListener {
  public:
   SimulationListener(std::uint64_t seed, std::optional<Replay> replay, bool check_determinism,
-                     std::optional<std::uint32_t> dfs)
-    : _seed{seed}, _replay{std::move(replay)}, _dfs{dfs}, _check_determinism{check_determinism} {
+                     std::optional<std::uint32_t> dfs, std::optional<std::uint32_t> pct)
+    : _seed{seed}, _replay{std::move(replay)}, _dfs{dfs}, _pct{pct}, _check_determinism{check_determinism} {
   }
 
   [[nodiscard]] bool FoundNondeterminism() const noexcept {
@@ -100,15 +122,21 @@ class SimulationListener final : public ::testing::EmptyTestEventListener {
     auto seed = yaclib::fault::Mix(_iteration_seed ^ Hash(Key(info)));
     const bool replay = _replay && _replay->test == name;
     yaclib::fault::Dfs* dfs = nullptr;
+    yaclib::fault::Pct* pct = nullptr;
     if (replay) {
       seed = _replay->seed;
       if (_replay->dfs) {
         dfs = &*_replay->dfs;
       }
+      if (_replay->pct) {
+        pct = &*_replay->pct;
+      }
     } else if (_dfs) {
       dfs = &_searches.try_emplace(Key(info), *_dfs).first->second;
+    } else if (_pct) {
+      pct = &_priorities.try_emplace(Key(info), *_pct, kPctSteps).first->second;
     }
-    yaclib::fault::Scheduler::GetScheduler()->BeginTest(name, seed, replay, dfs);
+    yaclib::fault::Scheduler::GetScheduler()->BeginTest(name, seed, replay, dfs, pct);
     yaclib::SetFaultFrequency(2 + static_cast<std::uint32_t>(seed % 4));
   }
 
@@ -116,6 +144,9 @@ class SimulationListener final : public ::testing::EmptyTestEventListener {
     const auto& scheduler = *yaclib::fault::Scheduler::GetScheduler();
     if (info.result()->Failed()) {
       std::cerr << "yaclib_std: replay with YACLIB_STD_REPLAY=" << scheduler.Token() << "\n";
+    }
+    if (const auto it = _priorities.find(Key(info)); it != _priorities.end()) {
+      it->second.End();
     }
     if (const auto it = _searches.find(Key(info)); it != _searches.end()) {
       auto& dfs = it->second;
@@ -149,8 +180,12 @@ class SimulationListener final : public ::testing::EmptyTestEventListener {
   std::uint64_t _seed;
   std::uint64_t _iteration_seed = 0;
   std::optional<Replay> _replay;
+  static constexpr std::uint64_t kPctSteps = 64;
+
   std::optional<std::uint32_t> _dfs;
+  std::optional<std::uint32_t> _pct;
   std::map<std::string, yaclib::fault::Dfs> _searches;
+  std::map<std::string, yaclib::fault::Pct> _priorities;
   std::map<std::string, std::uint64_t> _digests;
   bool _check_determinism;
   bool _nondeterministic = false;
@@ -250,7 +285,7 @@ int main(int argc, char** argv) {
   const auto seed = test::ReadSeed();
   std::cerr << "yaclib_std: seed " << std::hex << seed << std::dec << ", rerun with YACLIB_STD_SEED\n";
   auto* listener = new test::SimulationListener{seed, std::move(replay), std::getenv("YACLIB_STD_DETCHECK") != nullptr,
-                                                test::ReadDfs()};
+                                                test::ReadDfs(), test::ReadPct()};
   ::testing::UnitTest::GetInstance()->listeners().Append(listener);
   yaclib::fault::Scheduler scheduler;
   yaclib::fault::Scheduler::Set(&scheduler);

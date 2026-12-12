@@ -71,6 +71,31 @@ TEST(Simulation, DfsFindsLostUpdateWithOnePreemption) {
   EXPECT_NE(scheduler.Token().find("@"), std::string::npos);
 }
 
+TEST(Simulation, PctFindsLostUpdateAtDepthTwo) {
+  auto& scheduler = *yaclib::fault::Scheduler::GetScheduler();
+  yaclib::fault::Pct pct{2, 8};
+  bool lost = false;
+  std::uint64_t seed = 0;
+  for (; seed != 256 && !lost; ++seed) {
+    scheduler.BeginTest("Simulation.PctFindsLostUpdateAtDepthTwo", seed, false, nullptr, &pct);
+    yaclib_std::atomic_int counter{0};
+    std::vector<yaclib_std::thread> threads;
+    for (int i = 0; i != 2; ++i) {
+      threads.emplace_back([&] {
+        counter.store(counter.load() + 1);
+      });
+    }
+    for (auto& thread : threads) {
+      thread.join();
+    }
+    lost = counter.load() != 2;
+    pct.End();
+  }
+  EXPECT_TRUE(lost);
+  EXPECT_NE(scheduler.Token().find("@pct2."), std::string::npos);
+  scheduler.BeginTest("Simulation.PctFindsLostUpdateAtDepthTwo", 0, false);
+}
+
 TEST(Simulation, DfsTokenReplaysTheSamePath) {
   yaclib::fault::Dfs first{2};
   first.Load("z3.1.z2.2");

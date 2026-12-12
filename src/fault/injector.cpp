@@ -32,7 +32,7 @@ bool Injector::NeedInject() noexcept {
     return false;
   }
 #if YACLIB_FAULT == 2
-  if (auto* scheduler = fault::Scheduler::GetScheduler(); scheduler != nullptr && scheduler->Exhaustive()) {
+  if (auto* scheduler = fault::Scheduler::GetScheduler(); scheduler != nullptr && scheduler->Systematic()) {
     return true;
   }
 #endif

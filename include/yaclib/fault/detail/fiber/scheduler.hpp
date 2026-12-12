@@ -57,6 +57,29 @@ class Dfs final {
   bool _diverged = false;
 };
 
+class Pct final {
+ public:
+  Pct(std::uint32_t depth, std::uint64_t steps) noexcept;
+
+  void Begin(std::uint64_t seed);
+
+  std::size_t Pick(const std::vector<std::uint64_t>& fibers, std::uint64_t random);
+
+  void End() noexcept;
+
+  [[nodiscard]] std::uint32_t Depth() const noexcept;
+
+  [[nodiscard]] std::uint64_t Steps() const noexcept;
+
+ private:
+  std::map<std::uint64_t, std::uint64_t> _priorities;
+  std::vector<std::uint64_t> _changes;
+  std::uint64_t _steps;
+  std::uint64_t _step = 0;
+  std::uint64_t _longest = 0;
+  std::uint32_t _depth;
+};
+
 class Scheduler final {
  public:
   static void SetTickLength(std::uint32_t tick) noexcept;
@@ -89,9 +112,9 @@ class Scheduler final {
 
   void Reseed(std::uint64_t seed) noexcept;
 
-  void BeginTest(std::string_view test, std::uint64_t seed, bool log, Dfs* dfs = nullptr);
+  void BeginTest(std::string_view test, std::uint64_t seed, bool log, Dfs* dfs = nullptr, Pct* pct = nullptr);
 
-  [[nodiscard]] bool Exhaustive() const noexcept;
+  [[nodiscard]] bool Systematic() const noexcept;
 
   [[nodiscard]] std::string Token() const;
 
@@ -121,6 +144,7 @@ class Scheduler final {
   std::uint64_t _digest{0};
   std::string _test;
   Dfs* _dfs{nullptr};
+  Pct* _pct{nullptr};
   std::uint32_t _preempted{0};
   bool _log{false};
   bool _running{false};

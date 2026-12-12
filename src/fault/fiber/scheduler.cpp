@@ -4,6 +4,7 @@
 #include <yaclib/fault/detail/fiber/scheduler.hpp>
 #include <yaclib/fault/injector.hpp>
 
+#include <algorithm>
 #include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
@@ -126,6 +127,64 @@ bool Dfs::Diverged() const noexcept {
   return _diverged;
 }
 
+Pct::Pct(std::uint32_t depth, std::uint64_t steps) noexcept
+  : _steps{steps == 0 ? 1 : steps}, _depth{depth == 0 ? 1 : depth} {
+}
+
+void Pct::Begin(std::uint64_t seed) {
+  _priorities.clear();
+  _changes.clear();
+  _step = 0;
+  _longest = 0;
+  auto random = seed;
+  for (std::uint32_t i = 1; i < _depth; ++i) {
+    random += 0x9E3779B97F4A7C15;
+    _changes.push_back(Mix(random) % _steps);
+  }
+}
+
+std::size_t Pct::Pick(const std::vector<std::uint64_t>& fibers, std::uint64_t seed) {
+  const auto priority = [&](std::uint64_t id) {
+    auto [it, inserted] = _priorities.try_emplace(id, 0);
+    if (inserted) {
+      it->second = _depth + Mix(seed ^ id) % (std::uint64_t{1} << 48U);
+    }
+    return it->second;
+  };
+  const auto highest = [&] {
+    std::size_t best = 0;
+    for (std::size_t i = 1; i != fibers.size(); ++i) {
+      const auto candidate = priority(fibers[i]);
+      const auto current = priority(fibers[best]);
+      if (candidate > current || (candidate == current && fibers[i] < fibers[best])) {
+        best = i;
+      }
+    }
+    return best;
+  };
+  auto best = highest();
+  for (std::size_t j = 0; j != _changes.size(); ++j) {
+    if (_changes[j] == _step) {
+      _priorities[fibers[best]] = _depth - 1 - j;
+      best = highest();
+    }
+  }
+  _longest = ++_step;
+  return best;
+}
+
+void Pct::End() noexcept {
+  _steps = std::max(_steps, _longest);
+}
+
+std::uint32_t Pct::Depth() const noexcept {
+  return _depth;
+}
+
+std::uint64_t Pct::Steps() const noexcept {
+  return _steps;
+}
+
 std::uint64_t Scheduler::Decide(Decision decision, std::uint64_t n) noexcept {
   YACLIB_ASSERT(n != 0);
   if (n == 1) {
@@ -154,14 +213,18 @@ void Scheduler::Reseed(std::uint64_t seed) noexcept {
   _random = seed;
 }
 
-void Scheduler::BeginTest(std::string_view test, std::uint64_t seed, bool log, Dfs* dfs) {
+void Scheduler::BeginTest(std::string_view test, std::uint64_t seed, bool log, Dfs* dfs, Pct* pct) {
   YACLIB_ASSERT(_queue.Empty());
   _test = test;
   _log = log;
   _dfs = dfs;
+  _pct = pct;
   _preempted = 0;
   if (_dfs != nullptr) {
     _dfs->Rewind();
+  }
+  if (_pct != nullptr) {
+    _pct->Begin(seed);
   }
   _decisions = 0;
   _digest = 0;
@@ -178,8 +241,8 @@ void Scheduler::BeginTest(std::string_view test, std::uint64_t seed, bool log, D
   detail::fiber::FiberBase::ResetIds();
 }
 
-bool Scheduler::Exhaustive() const noexcept {
-  return _dfs != nullptr;
+bool Scheduler::Systematic() const noexcept {
+  return _dfs != nullptr || _pct != nullptr;
 }
 
 std::string Scheduler::Token() const {
@@ -188,6 +251,9 @@ std::string Scheduler::Token() const {
   }
   char seed[17];
   std::snprintf(seed, sizeof(seed), "%016" PRIx64, _seed);
+  if (_pct != nullptr) {
+    return _test + "@pct" + std::to_string(_pct->Depth()) + "." + std::to_string(_pct->Steps()) + ":" + seed;
+  }
   return _test + "@" + seed;
 }
 
@@ -209,6 +275,19 @@ std::uint32_t Scheduler::GetSpuriousOdds() noexcept {
 
 detail::fiber::FiberBase* Scheduler::GetNext() {
   YACLIB_DEBUG(_queue.Empty(), "Queue can't be empty");
+  if (_pct != nullptr) {
+    std::vector<std::uint64_t> fibers;
+    const auto n = _queue.Size();
+    for (std::size_t i = 0; i != n; ++i) {
+      const auto* node = static_cast<detail::fiber::BiNodeScheduler*>(_queue.GetElement(i, false));
+      fibers.push_back(static_cast<const detail::fiber::FiberBase*>(node)->GetId());
+    }
+    const auto index = _pct->Pick(fibers, _seed);
+    _digest = Mix(_digest ^ (index << 8U) ^ (n << 32U));
+    auto* next = _queue.GetElement(index, false);
+    next->Erase();
+    return static_cast<detail::fiber::FiberBase*>(static_cast<detail::fiber::BiNodeScheduler*>(next));
+  }
   if (_dfs == nullptr) {
     auto* next = detail::fiber::PollRandomElementFromList(_queue, Decision::Next);
     return static_cast<detail::fiber::FiberBase*>(static_cast<detail::fiber::BiNodeScheduler*>(next));
