@@ -103,7 +103,7 @@ struct Waiter {
   }
 
   Frame frame;
-  void* reserved;
+  void* reserved = nullptr;
   Node node;
 };
 
