@@ -1,7 +1,6 @@
 #pragma once
 
 #include <yaclib/algo/detail/base_core.hpp>
-#include <yaclib/algo/detail/frame.hpp>
 
 #include <array>
 #include <tuple>
@@ -14,26 +13,20 @@ namespace yaclib::detail {
 // so we need many waiters (many .next pointers)
 // This callback just dispatches to the Event
 template <typename Event>
-struct EventHelperCallback final {
-  EventHelperCallback(Event* event = nullptr) noexcept : _waiter{&Resume}, event{event} {
+struct EventHelperCallback final : Job {
+  EventHelperCallback(Event* event = nullptr) noexcept : Job{&OnResult}, event{event} {
   }
 
-  Frame& GetFrame() noexcept {
-    return _waiter.frame;
-  }
+  Event* event;
 
  private:
-  static void Resume(Frame* self, BaseCore* caller) {
-    auto* next = reinterpret_cast<EventHelperCallback*>(self)->event->template Done<true>(*caller);
+  static void* OnResult(Job* self, Job* from) {
+    auto* next = static_cast<EventHelperCallback&>(*self).event->template Done<true>(static_cast<BaseCore&>(*from));
     if (next != nullptr) {
-      YACLIB_WAKE(next, caller);
+      YACLIB_WAKE(next, self);
     }
+    return nullptr;
   }
-
-  Waiter _waiter;
-
- public:
-  Event* event;
 };
 
 template <typename Event, std::size_t SharedCount>
@@ -71,7 +64,7 @@ void SetCallbacksStatic(Event& event, Handles... handles) {
         if constexpr (std::is_same_v<decltype(handle), UniqueHandle>) {
           return handle.SetCallback(event.GetCall());
         } else {
-          return handle.SetCallback(event.callbacks[callback_count++].GetFrame());
+          return handle.SetCallback(event.callbacks[callback_count++]);
         }
       };
       return (... + static_cast<std::size_t>(setter(handles)));
@@ -88,7 +81,7 @@ void SetCallbacksDynamic(Event& event, It it, std::size_t count) {
     if constexpr (std::is_same_v<decltype(it->GetHandle()), UniqueHandle>) {
       wait_count += static_cast<std::size_t>(it->GetHandle().SetCallback(event.GetCall()));
     } else {
-      wait_count += static_cast<std::size_t>(it->GetHandle().SetCallback(event.callbacks[i].GetFrame()));
+      wait_count += static_cast<std::size_t>(it->GetHandle().SetCallback(event.callbacks[i]));
     }
     ++it;
   }

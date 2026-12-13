@@ -8,33 +8,21 @@ namespace yaclib::detail {
 
 template <typename V, typename T>
 class UniqueCore : public ResultCore<V, T> {
-  using ResultCore<V, T>::ResultCore;
-
  public:
   using Result = typename ResultCore<V, T>::Result;
 
-  static void Resume(Frame* self, BaseCore* caller) {
-    auto& core = static_cast<UniqueCore&>(JobOf(*self));
-    auto* next = core.template Impl<false>(*caller);
-    if (next != nullptr) {
-      YACLIB_WAKE(next, &core);
-    }
+  using ResultCore<V, T>::ResultCore;
+
+  UniqueCore() noexcept : ResultCore<V, T>{&BaseCore::Unreachable, &BaseCore::Free<UniqueCore>} {
   }
 
-  void IncRef() noexcept final {
-    YACLIB_PURE_VIRTUAL();
+  template <typename... Args>
+  explicit UniqueCore(std::in_place_t, Args&&... args)
+    : ResultCore<V, T>{&BaseCore::Unreachable, &BaseCore::Free<UniqueCore>, std::in_place,
+                       std::forward<Args>(args)...} {
   }
 
-  std::size_t GetRef() noexcept final {
-    return 1;
-  }
-
-  void DecRef() noexcept final {
-    auto* frame = FrameOf(*this);
-    frame->destroy(frame);
-  }
-
-  Result Retire() final {
+  Result Retire() {
     if constexpr (std::is_move_constructible_v<wrap_void_t<V>>) {
       auto result = std::move(this->Get());
       this->DecRef();
@@ -45,19 +33,19 @@ class UniqueCore : public ResultCore<V, T> {
     }
   }
 
-  void StoreCallback(Frame& waiter) noexcept {
+  void StoreCallback(Job& waiter) noexcept {
     BaseCore::StoreCallbackImpl(waiter);
   }
 
-  [[nodiscard]] bool SetCallback(Frame& waiter) noexcept {
+  [[nodiscard]] bool SetCallback(Job& waiter) noexcept {
     return BaseCore::SetCallbackImpl<false>(waiter);
   }
 
-  [[nodiscard]] Frame* SetInline(Frame& waiter) noexcept {
+  [[nodiscard]] Job* SetInline(Job& waiter) noexcept {
     return SetCallback(waiter) ? nullptr : &waiter;
   }
 
-  [[nodiscard]] Frame* SetResult() noexcept {
+  [[nodiscard]] Job* SetResult() noexcept {
     return BaseCore::SetResultImpl();
   }
 };

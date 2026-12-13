@@ -12,7 +12,7 @@ class ReadyCore : public UniqueCore<V, T> {
   using Result = typename UniqueCore<V, T>::Result;
 
   template <typename... Args>
-  explicit ReadyCore(std::in_place_t, Args&&... args) {
+  explicit ReadyCore(std::in_place_t, Args&&... args) : UniqueCore<V, T>{&OnRun, &BaseCore::Free<ReadyCore>} {
     // Body level try is required: in a constructor function try block the handler runs
     // after the base is already destroyed and always rethrows at the end
     try {
@@ -26,24 +26,18 @@ class ReadyCore : public UniqueCore<V, T> {
     }
   }
 
-  static void Resume(Frame* self, BaseCore* /*caller*/) {
-    auto& core = static_cast<ReadyCore&>(JobOf(*self));
+ private:
+  static void* OnRun(Job* self, Job* /*from*/) {
+    auto& core = static_cast<ReadyCore&>(*self);
+    if (core.Dropped()) {
+      core._result.~Result();
+      core.Store(StopTag{});
+    }
     auto* next = core.SetResult();
     if (next != nullptr) {
-      YACLIB_WAKE(next, &core);
+      YACLIB_WAKE(next, self);
     }
-  }
-
-  void Call() noexcept final {
-    if (auto* next = this->SetResult()) {
-      Wake(next, this);
-    }
-  }
-
-  void Drop() noexcept final {
-    this->_result.~Result();
-    this->Store(StopTag{});
-    Call();
+    return nullptr;
   }
 };
 
@@ -56,15 +50,15 @@ template <typename V = Unit, typename T = DefaultTrait, typename... Args>
 /*Task*/ auto MakeTask(Args&&... args) {
   if constexpr (sizeof...(Args) == 0) {
     using Value = std::conditional_t<std::is_same_v<V, Unit>, void, V>;
-    return Task{detail::UniqueCorePtr<Value, T>{detail::MakeUniqueCore<detail::ReadyCore<Value, T>>(std::in_place)}};
+    return Task{detail::UniqueCorePtr<Value, T>{NoRefTag{}, new detail::ReadyCore<Value, T>{std::in_place}}};
   } else if constexpr (std::is_same_v<V, Unit>) {
     using Head = std::decay_t<head_t<Args&&...>>;
     using Value = std::conditional_t<std::is_same_v<Head, Unit>, void, Head>;
     return Task{detail::UniqueCorePtr<Value, T>{
-      detail::MakeUniqueCore<detail::ReadyCore<Value, T>>(std::in_place, std::forward<Args>(args)...)}};
+      NoRefTag{}, new detail::ReadyCore<Value, T>{std::in_place, std::forward<Args>(args)...}}};
   } else {
-    return Task{detail::UniqueCorePtr<V, T>{
-      detail::MakeUniqueCore<detail::ReadyCore<V, T>>(std::in_place, std::forward<Args>(args)...)}};
+    return Task{
+      detail::UniqueCorePtr<V, T>{NoRefTag{}, new detail::ReadyCore<V, T>{std::in_place, std::forward<Args>(args)...}}};
   }
 }
 

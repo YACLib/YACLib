@@ -16,19 +16,19 @@ using AwaitOnCounterT =
   std::conditional_t<Single, OneCounter<NopeBase, NopeDeleter>, AtomicCounter<NopeBase, NopeDeleter>>;
 
 template <bool Single, typename E>
-class AwaitOnEvent : public Waiter, public AwaitOnCounterT<Single> {
+class AwaitOnEvent : public Job, public AwaitOnCounterT<Single> {
  public:
   static constexpr auto kShared = false;
 
-  Frame& GetCall() noexcept {
-    return this->frame;
+  Job& GetCall() noexcept {
+    return *this;
   }
 
-  explicit AwaitOnEvent(std::size_t n) noexcept : Waiter{&Resume}, AwaitOnCounterT<Single>{n} {
+  explicit AwaitOnEvent(std::size_t n) noexcept : Job{&OnResult}, AwaitOnCounterT<Single>{n} {
   }
 
   template <bool Shared>
-  [[nodiscard]] Frame* Done(BaseCore& /*caller*/) noexcept {
+  [[nodiscard]] Job* Done(BaseCore& /*caller*/) noexcept {
     if constexpr (Single) {
       executor->Submit(*job);
     } else {
@@ -45,8 +45,9 @@ class AwaitOnEvent : public Waiter, public AwaitOnCounterT<Single> {
   E* executor{nullptr};
 
  private:
-  static void Resume(Frame* self, BaseCore* caller) {
-    std::ignore = static_cast<AwaitOnEvent&>(*reinterpret_cast<Waiter*>(self)).template Done<false>(*caller);
+  static void* OnResult(Job* self, Job* from) {
+    std::ignore = static_cast<AwaitOnEvent&>(*self).template Done<false>(static_cast<BaseCore&>(*from));
+    return nullptr;
   }
 };
 

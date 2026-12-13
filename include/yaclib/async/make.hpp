@@ -25,15 +25,15 @@ template <typename V = Unit, typename T = DefaultTrait, typename... Args>
 /*Future*/ auto MakeFuture(Args&&... args) {
   if constexpr (sizeof...(Args) == 0) {
     using Value = std::conditional_t<std::is_same_v<V, Unit>, void, V>;
-    return Future{detail::UniqueCorePtr<Value, T>{detail::MakeUniqueCore<detail::UniqueCore<Value, T>>(std::in_place)}};
+    return Future{detail::UniqueCorePtr<Value, T>{NoRefTag{}, new detail::UniqueCore<Value, T>{std::in_place}}};
   } else if constexpr (std::is_same_v<V, Unit>) {
     using Head = std::decay_t<head_t<Args&&...>>;
     using Value = std::conditional_t<std::is_same_v<Head, Unit>, void, Head>;
     return Future{detail::UniqueCorePtr<Value, T>{
-      detail::MakeUniqueCore<detail::UniqueCore<Value, T>>(std::in_place, std::forward<Args>(args)...)}};
+      NoRefTag{}, new detail::UniqueCore<Value, T>{std::in_place, std::forward<Args>(args)...}}};
   } else {
     return Future{detail::UniqueCorePtr<V, T>{
-      detail::MakeUniqueCore<detail::UniqueCore<V, T>>(std::in_place, std::forward<Args>(args)...)}};
+      NoRefTag{}, new detail::UniqueCore<V, T>{std::in_place, std::forward<Args>(args)...}}};
   }
 }
 

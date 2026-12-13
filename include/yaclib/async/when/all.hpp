@@ -2,6 +2,7 @@
 
 #include <yaclib_std/detail/atomic.hpp>
 
+#include <yaclib/algo/detail/result_core.hpp>
 #include <yaclib/async/promise.hpp>
 #include <yaclib/util/combinator_strategy.hpp>
 #include <yaclib/util/fail_policy.hpp>
@@ -11,6 +12,53 @@
 #include <vector>
 
 namespace yaclib::when {
+
+template <typename InputCore>
+class OwnedInput {
+ public:
+  template <typename Core>
+  void Set(Core& core) noexcept {
+    _core = &core;
+  }
+
+  [[nodiscard]] auto Retire() {
+    return _core->Retire();
+  }
+
+  void DecRef() noexcept {
+    _core->DecRef();
+  }
+
+ private:
+  InputCore* _core = nullptr;
+};
+
+template <typename V, typename T>
+class OwnedInput<detail::ResultCore<V, T>> {
+  using Result = typename T::template Result<V>;
+  using RetireFn = Result (*)(detail::ResultCore<V, T>&);
+
+ public:
+  template <typename Core>
+  void Set(Core& core) noexcept {
+    _core = &core;
+    _retire = [](detail::ResultCore<V, T>& input) -> Result {
+      return static_cast<Core&>(input).Retire();
+    };
+  }
+
+  [[nodiscard]] Result Retire() {
+    return _retire(*_core);
+  }
+
+  void DecRef() noexcept {
+    _core->DecRef();
+  }
+
+ private:
+  detail::ResultCore<V, T>* _core = nullptr;
+  RetireFn _retire = nullptr;
+};
 
 template <FailPolicy F, typename OutputValue, typename Trait, typename InputCore>
 struct All {
@@ -28,21 +76,22 @@ struct All<FailPolicy::None, OutputValue, Trait, InputCore> {
     _cores.resize(count);
   }
 
-  void Register(std::size_t i, InputCore& core) {
-    _cores[i] = &core;
+  template <typename Core>
+  void Register(std::size_t i, Core& core) {
+    _cores[i].Set(core);
   }
 
   ~All() {
     OutputValue output;
     output.reserve(_cores.size());
-    for (auto* core : _cores) {
-      output.push_back(core->Retire());
+    for (auto& core : _cores) {
+      output.push_back(core.Retire());
     }
     std::move(_p).Set(std::move(output));
   }
 
  private:
-  std::vector<InputCore*> _cores;
+  std::vector<OwnedInput<InputCore>> _cores;
   PromiseType _p;
 };
 
@@ -57,8 +106,9 @@ struct All<FailPolicy::FirstFail, OutputValue, Trait, InputCore> {
     _cores.resize(count);
   }
 
-  void Register(std::size_t i, InputCore& core) {
-    _cores[i] = &core;
+  template <typename Core>
+  void Register(std::size_t i, Core& core) {
+    _cores[i].Set(core);
   }
 
   void Consume(InputCore& core) {
@@ -74,19 +124,19 @@ struct All<FailPolicy::FirstFail, OutputValue, Trait, InputCore> {
     if (_p.Valid()) {
       OutputValue result;
       result.reserve(_cores.size());
-      for (auto* core : _cores) {
-        result.push_back(Trait::GetValue(core->Retire()));
+      for (auto& core : _cores) {
+        result.push_back(Trait::GetValue(core.Retire()));
       }
       std::move(_p).Set(std::move(result));
     } else {
-      for (auto* core : _cores) {
-        core->DecRef();
+      for (auto& core : _cores) {
+        core.DecRef();
       }
     }
   }
 
  private:
-  std::vector<InputCore*> _cores;
+  std::vector<OwnedInput<InputCore>> _cores;
   yaclib_std::atomic_bool _done = false;
   PromiseType _p;
 };

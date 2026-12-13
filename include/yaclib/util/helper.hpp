@@ -9,10 +9,10 @@
 namespace yaclib {
 namespace detail {
 
-template <template <typename...> typename Counter, typename ObjectT, typename Deleter = DefaultDeleter>
-class Helper final : public Counter<ObjectT, Deleter> {
+template <template <typename...> typename Counter, typename ObjectT>
+class Helper final : public Counter<ObjectT, DefaultDeleter> {
  public:
-  using Counter<ObjectT, Deleter>::Counter;
+  using Counter<ObjectT, DefaultDeleter>::Counter;
 
   void IncRef() noexcept final {
     this->Add(1);

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <yaclib/algo/detail/frame.hpp>
+#include <yaclib/algo/detail/wake.hpp>
 #include <yaclib/exe/executor.hpp>
 #include <yaclib/exe/inline.hpp>
 #include <yaclib/util/type_traits.hpp>
@@ -15,13 +15,29 @@ class BaseCore : public Job {
   friend struct SharedHandle;
 
  public:
+  using DestroyFn = void (*)(BaseCore* self) noexcept;
+
   enum State : std::uintptr_t {
     kEmpty = std::uintptr_t{0},
     kResult = std::numeric_limits<std::uintptr_t>::max(),
   };
 
-  bool Ready() const noexcept {
+  [[nodiscard]] bool Ready() const noexcept {
     return _callback.load(std::memory_order_acquire) == kResult;
+  }
+
+  void DecRef() noexcept {
+    _destroy(this);
+  }
+
+  template <typename Self>
+  static void Free(BaseCore* self) noexcept {
+    delete static_cast<Self*>(self);
+  }
+
+  static void* Unreachable(Job* /*self*/, Job* /*from*/) {
+    YACLIB_PURE_VIRTUAL();
+    return nullptr;
   }
 
   template <bool Shared>
@@ -35,34 +51,34 @@ class BaseCore : public Job {
   IExecutorPtr _executor{NoRefTag{}, &MakeInline()};
 
  protected:
-  explicit BaseCore(State state) noexcept : _callback{state} {
-    static_assert(sizeof(Job) == kNodeOffset - kFrameSize + sizeof(Node));
-    YACLIB_ASSERT(&static_cast<Node&>(*this) == &NodeOf(*FrameOf(*this)));
+  BaseCore(State state, ResumeFn resume, DestroyFn destroy) noexcept
+    : Job{resume}, _destroy{destroy}, _callback{state} {
   }
 
-  void StoreCallbackImpl(Frame& waiter) noexcept {
+  void StoreCallbackImpl(Job& waiter) noexcept {
     YACLIB_ASSERT(_callback.load(std::memory_order_relaxed) == kEmpty);
     _callback.store(reinterpret_cast<std::uintptr_t>(&waiter), std::memory_order_relaxed);
   }
 
   template <bool Shared>
-  [[nodiscard]] bool SetCallbackImpl(Frame& waiter) noexcept;
+  [[nodiscard]] bool SetCallbackImpl(Job& waiter) noexcept;
 
   [[nodiscard]] bool ResetImpl() noexcept;
 
-  [[nodiscard]] Frame* SetResultImpl() noexcept;
+  [[nodiscard]] Job* SetResultImpl() noexcept;
 
   void SetSharedResultImpl() noexcept;
 
+  DestroyFn _destroy;
   yaclib_std::atomic_uintptr_t _callback;
 };
 
 struct UniqueHandle {
-  void StoreCallback(Frame& waiter) noexcept {
+  void StoreCallback(Job& waiter) noexcept {
     core.StoreCallbackImpl(waiter);
   }
 
-  bool SetCallback(Frame& waiter) noexcept {
+  bool SetCallback(Job& waiter) noexcept {
     return core.SetCallbackImpl<false>(waiter);
   }
 
@@ -74,7 +90,7 @@ struct UniqueHandle {
 };
 
 struct SharedHandle {
-  bool SetCallback(Frame& waiter) noexcept {
+  bool SetCallback(Job& waiter) noexcept {
     return core.SetCallbackImpl<true>(waiter);
   }
 

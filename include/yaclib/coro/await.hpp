@@ -4,6 +4,7 @@
 #include <yaclib/coro/await_inline.hpp>
 #include <yaclib/coro/coro.hpp>
 #include <yaclib/coro/detail/await_awaiter.hpp>
+#include <yaclib/util/cast.hpp>
 #include <yaclib/util/type_traits.hpp>
 
 namespace yaclib {

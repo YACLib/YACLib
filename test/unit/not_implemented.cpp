@@ -2,7 +2,6 @@
 #include <yaclib/async/future.hpp>
 #include <yaclib/async/promise.hpp>
 #include <yaclib/config.hpp>
-#include <yaclib/exe/detail/unique_job.hpp>
 #include <yaclib/util/detail/default_event.hpp>
 #include <yaclib/util/detail/mutex_event.hpp>
 
@@ -51,24 +50,6 @@ struct NonMovable {
   NonMovable(NonMovable&&) = delete;
 };
 
-void CheckResultCoreImplNonMovable() {
-  auto [f1, p1] = yaclib::MakeContract<NonMovable>();
-  auto [f2, p2] = yaclib::MakeContract<NonMovable>();
-  auto* f1_core = f1.GetCore().Release();
-  auto* p2_core = p2.GetCore().Get();
-  std::ignore = f1_core->SetCallback(*yaclib::detail::FrameOf(*p2_core));
-  std::move(p1).Set();
-  f1_core->DecRef();
-}
-
-TEST(ResultCore, ImplNonMovable) {
-#ifndef YACLIB_LOG_DEBUG
-  CheckResultCoreImplNonMovable();
-#else
-  EXPECT_FATAL_FAILURE(CheckResultCoreImplNonMovable(), "");
-#endif
-}
-
 void CheckUniqueCoreRetireNonMovable() {
   auto [f1, p1] = yaclib::MakeContract<NonMovable>();
   std::move(p1).Set();
@@ -84,14 +65,6 @@ TEST(UniqueCore, RetireNonMovable) {
 #else
   EXPECT_FATAL_FAILURE(CheckUniqueCoreRetireNonMovable(), "");
 #endif
-}
-
-TEST(UniqueJob, Ref) {
-  auto task = yaclib::detail::MakeUniqueJob([] {
-  });
-  task->IncRef();
-  task->DecRef();
-  task->Drop();
 }
 
 TEST(MutexEvent, Reset) {

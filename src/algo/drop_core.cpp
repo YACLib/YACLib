@@ -3,16 +3,17 @@
 namespace yaclib::detail {
 namespace {
 
-void DropCaller(Frame* /*self*/, BaseCore* caller) {
-  caller->DecRef();
+void* DropCaller(Job* /*self*/, Job* from) {
+  static_cast<BaseCore*>(from)->DecRef();
+  return nullptr;
 }
 
-Waiter sDropCore{&DropCaller};
+Job sDropCore{&DropCaller};
 
 }  // namespace
 
-Frame& MakeDrop() noexcept {
-  return sDropCore.frame;
+Job& MakeDrop() noexcept {
+  return sDropCore;
 }
 
 }  // namespace yaclib::detail

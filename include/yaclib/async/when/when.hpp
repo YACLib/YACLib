@@ -1,14 +1,11 @@
 #pragma once
 
-#include <yaclib/algo/detail/frame.hpp>
 #include <yaclib/algo/detail/result_core.hpp>
+#include <yaclib/algo/detail/shared_core.hpp>
 #include <yaclib/algo/detail/unique_core.hpp>
 #include <yaclib/async/contract.hpp>
-#include <yaclib/util/cast.hpp>
 #include <yaclib/util/combinator_strategy.hpp>
-#include <yaclib/util/helper.hpp>
-#include <yaclib/util/intrusive_ptr.hpp>
-#include <yaclib/util/ref.hpp>
+#include <yaclib/util/detail/atomic_counter.hpp>
 #include <yaclib/util/type_traits.hpp>
 
 #include <tuple>
@@ -92,32 +89,32 @@ YACLIB_INLINE void Consume(Strategy& st, Core& core, std::size_t index) {
   }
 }
 
-template <typename Combinator, typename Core, std::size_t Index>
-struct CombinatorCallback final {
-  CombinatorCallback(Combinator* self = nullptr) noexcept : _waiter{&Resume}, _self{self} {
-  }
+template <typename Combinator>
+YACLIB_INLINE void Release(Combinator& combinator) noexcept {
+  static_cast<detail::AtomicCounter<Combinator>&>(combinator).Sub(1);
+}
 
-  detail::Frame& GetFrame() noexcept {
-    return _waiter.frame;
+template <typename Combinator, typename Core, std::size_t Index>
+struct CombinatorCallback final : Job {
+  CombinatorCallback(Combinator* self = nullptr) noexcept : Job{&OnResult}, _self{self} {
   }
 
  private:
-  static void Resume(detail::Frame* self, detail::BaseCore* caller) {
-    reinterpret_cast<CombinatorCallback*>(self)->Impl(*caller);
+  static void* OnResult(Job* self, Job* from) {
+    static_cast<CombinatorCallback&>(*self).Impl(static_cast<Core&>(*from));
+    return nullptr;
   }
 
-  YACLIB_INLINE void Impl(detail::BaseCore& caller) {
-    auto& core = DownCast<Core>(caller);
+  YACLIB_INLINE void Impl(Core& core) {
     if constexpr (Index == kDynamicTag) {
       auto index = this - _self->callbacks.data();
       Consume(_self->st, core, index);
     } else {
       Consume<Index>(_self->st, core);
     }
-    _self->DecRef();
+    Release(*_self);
   }
 
-  detail::Waiter _waiter;
   Combinator* _self;
 };
 
@@ -132,7 +129,7 @@ struct CoreSignature {
 };
 
 template <typename Strategy, typename Core>
-struct SingleCombinator : IRef {
+struct SingleCombinator {
   SingleCombinator(std::size_t count, typename Strategy::PromiseType p) : st{count, std::move(p)} {
   }
 
@@ -154,9 +151,9 @@ struct SingleCombinator : IRef {
         st.Register(i, core);
       }
 
-      if (!core.SetCallback(_callback.GetFrame())) {
+      if (!core.SetCallback(_callback)) {
         Consume(st, core, i);
-        DecRef();
+        Release(*this);
       }
 
       ++begin;
@@ -171,9 +168,9 @@ struct SingleCombinator : IRef {
       st.Register(i, core);
     }
 
-    if (!core.SetCallback(_callback.GetFrame())) {
+    if (!core.SetCallback(_callback)) {
       Consume<0>(st, core);
-      DecRef();
+      Release(*this);
     }
   }
 
@@ -181,7 +178,7 @@ struct SingleCombinator : IRef {
 };
 
 template <typename Strategy, typename... Cores>
-struct StaticCombinator : IRef {
+struct StaticCombinator {
  private:
   template <typename Sequence>
   struct OrderedCallbacks;
@@ -237,9 +234,9 @@ struct StaticCombinator : IRef {
       st.Register(Index, core);
     }
 
-    if (!core.SetCallback(callback.GetFrame())) {
+    if (!core.SetCallback(callback)) {
       Consume<Index>(st, core);
-      DecRef();
+      Release(*this);
     }
   }
 
@@ -267,7 +264,7 @@ struct StaticCombinator : IRef {
 };
 
 template <typename Strategy, typename Core>
-struct DynamicCombinator : IRef {
+struct DynamicCombinator {
   DynamicCombinator(std::size_t count, typename Strategy::PromiseType p)
     : st{count, std::move(p)}, callbacks{count, {this}} {
   }
@@ -281,9 +278,9 @@ struct DynamicCombinator : IRef {
         st.Register(i, core);
       }
 
-      if (!core.SetCallback(callbacks[i].GetFrame())) {
+      if (!core.SetCallback(callbacks[i])) {
         Consume(st, core, i);
-        DecRef();
+        Release(*this);
       }
 
       ++begin;
@@ -319,7 +316,7 @@ auto When(Futures... futures) {
                          SingleCombinator<S, head_t<typename Futures::Core...>>,
                          StaticCombinator<S, typename Futures::Core...>>;
 
-    auto* combinator = MakeShared<FinalCombinator>(sizeof...(Futures), sizeof...(Futures), std::move(p)).Release();
+    auto* combinator = new detail::AtomicCounter<FinalCombinator>{sizeof...(Futures), sizeof...(Futures), std::move(p)};
     combinator->Set(*futures.GetCore().Release()...);
     return std::move(f);
   }
@@ -342,7 +339,7 @@ auto When(Iterator begin, std::size_t count) {
   using FinalCombinator = std::conditional_t<!kIsOrdered<S::kConsumePolicy> && IsUniqueCore<Core>::Value,
                                              SingleCombinator<S, Core>, DynamicCombinator<S, Core>>;
 
-  auto* combinator = MakeShared<FinalCombinator>(count, count, std::move(p)).Release();
+  auto* combinator = new detail::AtomicCounter<FinalCombinator>{count, count, std::move(p)};
   combinator->Set(begin, count);
   return std::move(f);
 }

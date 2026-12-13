@@ -6,7 +6,7 @@
 
 namespace yaclib {
 
-Strand::Strand(IExecutorPtr e) noexcept : _executor{std::move(e)} {
+Strand::Strand(IExecutorPtr e) noexcept : Job{&OnRun}, _executor{std::move(e)} {
 }
 
 Strand::~Strand() noexcept {
@@ -27,12 +27,22 @@ void Strand::Submit(Job& job) noexcept {
     job.next = expected == Mark() ? nullptr : expected;
   } while (!_jobs.compare_exchange_weak(expected, &job, std::memory_order_acq_rel, std::memory_order_relaxed));
   if (expected == Mark()) {
-    static_cast<Job&>(*this).IncRef();
+    IncRef();
     _executor->Submit(*this);
   }
 }
 
-void Strand::Call() noexcept {
+void* Strand::OnRun(Job* self, Job* /*from*/) {
+  auto& strand = static_cast<Strand&>(*self);
+  if (strand.Dropped()) {
+    strand.DropJobs();
+  } else {
+    strand.RunJobs();
+  }
+  return nullptr;
+}
+
+void Strand::RunJobs() noexcept {
   auto* node = _jobs.exchange(nullptr, std::memory_order_acquire);
   Node* prev = nullptr;
   do {
@@ -48,20 +58,20 @@ void Strand::Call() noexcept {
   } while (prev != nullptr);
   if (_jobs.load(std::memory_order_relaxed) == node &&
       _jobs.compare_exchange_strong(node, Mark(), std::memory_order_release, std::memory_order_relaxed)) {
-    static_cast<Job&>(*this).DecRef();
+    DecRef();
   } else {
     _executor->Submit(*this);
   }
 }
 
-void Strand::Drop() noexcept {
+void Strand::DropJobs() noexcept {
   auto* node = _jobs.exchange(Mark(), std::memory_order_acq_rel);
   do {
     auto* next = node->next;
     static_cast<Job*>(node)->Drop();
     node = next;
   } while (node != nullptr);
-  static_cast<Job&>(*this).DecRef();
+  DecRef();
 }
 
 detail::Node* Strand::Mark() noexcept {

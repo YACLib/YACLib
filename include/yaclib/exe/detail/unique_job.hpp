@@ -10,23 +10,20 @@ namespace yaclib::detail {
 template <typename Func>
 class UniqueJob final : public Job, public SafeCall<Func> {
  public:
-  using SafeCall<Func>::SafeCall;
+  template <typename... Args>
+  explicit UniqueJob(Args&&... args) : Job{&OnRun}, SafeCall<Func>{std::forward<Args>(args)...} {
+  }
 
  private:
-  void Call() noexcept final;
-  void Drop() noexcept final;
+  static void* OnRun(Job* self, Job* /*from*/) {
+    auto* job = static_cast<UniqueJob*>(self);
+    if (!job->Dropped()) {
+      job->SafeCall<Func>::Call();
+    }
+    delete job;
+    return nullptr;
+  }
 };
-
-template <typename Func>
-void UniqueJob<Func>::Call() noexcept {
-  SafeCall<Func>::Call();
-  Drop();
-}
-
-template <typename Func>
-void UniqueJob<Func>::Drop() noexcept {
-  delete this;
-}
 
 template <typename Func>
 Job* MakeUniqueJob(Func&& f) {

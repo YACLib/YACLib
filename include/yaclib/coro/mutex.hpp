@@ -72,7 +72,7 @@ struct MutexImpl {
     // next._executor for current coroutine resume
     curr._executor.Swap(next._executor);
     curr._executor->Submit(curr);
-    YACLIB_TRANSFER(yaclib_std::coroutine_handle<>::from_address(FrameOf(next)));
+    YACLIB_TRANSFER(HandleOf(next));
   }
 
   template <typename E>
@@ -90,7 +90,7 @@ struct MutexImpl {
         _receiver = static_cast<BaseCore*>(next.next);
         // curr_executor for next critical section
         next._executor = std::move(curr_executor);
-        YACLIB_TRANSFER(yaclib_std::coroutine_handle<>::from_address(FrameOf(next)));
+        YACLIB_TRANSFER(HandleOf(next));
       }
     }
     _receiver = static_cast<BaseCore*>(next.next);

@@ -2,10 +2,9 @@
 
 #include <yaclib/algo/detail/base_core.hpp>
 #include <yaclib/exe/executor.hpp>
+#include <yaclib/util/detail/atomic_counter.hpp>
 #include <yaclib/util/detail/default_event.hpp>
 #include <yaclib/util/detail/mutex_event.hpp>
-#include <yaclib/util/helper.hpp>
-#include <yaclib/util/ref.hpp>
 
 #if YACLIB_CORO != 0
 #  include <yaclib/coro/coro.hpp>
@@ -74,11 +73,14 @@ class OneShotEvent {
   };
 
   struct ExtendedAwaiter : Job, BaseAwaiter {
-    using BaseAwaiter::BaseAwaiter;
+    explicit ExtendedAwaiter(OneShotEvent& event) noexcept : Job{&OnSet}, BaseAwaiter{event} {
+    }
 
    protected:
-    void Call() noexcept final {
-      _core->_executor->Submit(*_core);
+    static void* OnSet(Job* self, Job* /*from*/) {
+      auto& core = *static_cast<ExtendedAwaiter&>(*self)._core;
+      core._executor->Submit(core);
+      return nullptr;
     }
 
     union {
@@ -210,8 +212,13 @@ class OneShotEvent {
    * // code like OneShotEvent::Wait() but with our own _waiter
    */
   struct Waiter : Job, detail::DefaultEvent {
-    void Call() noexcept final {
-      Set();
+    Waiter() noexcept : Job{&OnSet} {
+    }
+
+   private:
+    static void* OnSet(Job* self, Job* /*from*/) {
+      static_cast<Waiter&>(*self).Set();
+      return nullptr;
     }
   };
 
@@ -219,22 +226,34 @@ class OneShotEvent {
    * Public only because Waiter is public
    */
   struct TimedWaiter : Job, detail::MutexEvent {
-    void Call() noexcept final {
+    TimedWaiter() noexcept : Job{&OnSet} {
+    }
+
+    void DecRef() noexcept {
+      static_cast<detail::AtomicCounter<TimedWaiter>&>(*this).Sub(1);
+    }
+
+   private:
+    static void* OnSet(Job* self, Job* /*from*/) {
+      auto& waiter = static_cast<TimedWaiter&>(*self);
       // TODO(MBkkt) Possible optimization: call Set() only if ref count != 1?
-      Set();
-      DecRef();
+      waiter.Set();
+      waiter.DecRef();
+      return nullptr;
     }
   };
 
  private:
   template <typename Timeout>
   bool TimedWait(const Timeout& timeout) {
-    auto waiter = MakeShared<TimedWaiter>(2);
+    auto* waiter = new detail::AtomicCounter<TimedWaiter>{2};
     if (TryAdd(*waiter)) {
       auto token = waiter->Make();
-      return waiter->Wait(token, timeout);
+      const bool ready = waiter->Wait(token, timeout);
+      waiter->DecRef();
+      return ready;
     }
-    delete waiter.Release();
+    delete waiter;
     return true;
   }
 

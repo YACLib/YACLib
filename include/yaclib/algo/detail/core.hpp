@@ -1,51 +1,33 @@
 #pragma once
 
-#include <yaclib/algo/detail/frame.hpp>
 #include <yaclib/algo/detail/func_core.hpp>
 #include <yaclib/algo/detail/result_core.hpp>
 #include <yaclib/algo/detail/shared_core.hpp>
 #include <yaclib/algo/detail/unique_core.hpp>
 #include <yaclib/config.hpp>
-#include <yaclib/util/cast.hpp>
-#include <yaclib/util/detail/atomic_counter.hpp>
-#include <yaclib/util/detail/unique_counter.hpp>
-#include <yaclib/util/helper.hpp>
 
 namespace yaclib::detail {
 
-Frame& MakeDrop() noexcept;
+Job& MakeDrop() noexcept;
 
 class NoResultCore : public BaseCore {
  public:
-  NoResultCore() noexcept : BaseCore{kEmpty} {
+  NoResultCore(ResumeFn resume, DestroyFn destroy) noexcept : BaseCore{kEmpty, resume, destroy} {
   }
 
   template <typename R>
   void Store(R&&) noexcept {
   }
 
-  void StoreCallback(Frame& waiter) noexcept {
+  void StoreCallback(Job& waiter) noexcept {
     BaseCore::StoreCallbackImpl(waiter);
   }
 
-  [[nodiscard]] Frame* SetResult() noexcept {
+  [[nodiscard]] Job* SetResult() noexcept {
     return BaseCore::SetResultImpl();
   }
 
-  void IncRef() noexcept final {
-    YACLIB_PURE_VIRTUAL();
-  }
-
-  std::size_t GetRef() noexcept final {
-    return 1;
-  }
-
-  void DecRef() noexcept final {
-    auto* frame = FrameOf(*this);
-    frame->destroy(frame);
-  }
-
-  Callback _self;
+  BaseCore* _caller = nullptr;
 };
 
 enum class CoreType : unsigned char {
@@ -125,6 +107,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
   using F = FuncCore<Func>;
   using Storage = typename F::Storage;
   using Invoke = typename F::Invoke;
+  using Caller = std::conditional_t<IsFromShared(Type), SharedCore<Arg, T>, UniqueCore<Arg, T>>;
 
   static_assert(!(IsDetach(Type) && kAsync != AsyncType::None), "Detach cannot be Async, should be void");
 
@@ -132,93 +115,80 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
   using Base = ResultCoreT<Type, Ret, T>;
   using ResultArg = typename T::template Result<Arg>;
 
-  explicit Core(Func&& f) : F{std::forward<Func>(f)} {
-    this->_self = {};
-  }
-
-  static void Resume(Frame* self, BaseCore* caller) {
-    auto& core = static_cast<Core&>(JobOf(*self));
-    auto* next = core.Impl(*caller);
-    if (next != nullptr) {
-      YACLIB_WAKE(next, &core);
-    }
+  explicit Core(Func&& f)
+    : Base{IsRun(Type) ? &OnRun : &OnResult, &Base::template Free<Core>}, F{std::forward<Func>(f)} {
+    this->_caller = nullptr;
   }
 
  private:
-  void Call() noexcept final {
-    YACLIB_ASSERT(this->_self.unwrapping == 0);
-    Frame* next = nullptr;
+  static void* OnResult(Job* self, Job* from) {
+    auto& core = static_cast<Core&>(*self);
+    auto& caller = static_cast<Caller&>(*from);
+    YACLIB_ASSERT(core._caller == nullptr);
+    core._caller = &caller;
+    caller.template TransferExecutorTo<IsFromShared(Type)>(core);
+    if constexpr (IsFromShared(Type) && (IsCall(Type) || kAsync != AsyncType::None)) {
+      // The callback can outlive all SharedFutures
+      // We assume ownership here and release it in Done()
+      caller.IncRef();
+    }
+    if constexpr (IsCall(Type)) {
+      core.resume = &OnRun;
+      core._executor->Submit(core);
+    } else {
+      auto* next = core.CallImpl(caller.template MoveOrConst<IsFromUnique(Type)>());
+      if (next != nullptr) {
+        YACLIB_WAKE(next, self);
+      }
+    }
+    return nullptr;
+  }
+
+  static void* OnRun(Job* self, Job* /*from*/) {
+    auto& core = static_cast<Core&>(*self);
+    auto* next = core.Dropped() ? core.Stop() : core.Start();
+    if (next != nullptr) {
+      YACLIB_WAKE(next, self);
+    }
+    return nullptr;
+  }
+
+  static void* OnAsync(Job* self, [[maybe_unused]] Job* from) {
+    auto& core = static_cast<Core&>(*self);
+    YACLIB_ASSERT(from == core._caller);
+    auto* next = core.AsyncDone();
+    if (next != nullptr) {
+      YACLIB_WAKE(next, self);
+    }
+    return nullptr;
+  }
+
+  [[nodiscard]] YACLIB_INLINE Job* Start() noexcept {
     if constexpr (IsRun(Type)) {
-      YACLIB_ASSERT(this->_self.caller == nullptr);
+      YACLIB_ASSERT(this->_caller == nullptr);
       if constexpr (is_invocable_v<Invoke>) {
-        next = CallImpl(Unit{});  // optimization
+        return CallImpl(Unit{});  // optimization
       } else {
-        next = CallImpl(T::template MakeResult<Arg>(Unit{}));
+        return CallImpl(T::template MakeResult<Arg>(Unit{}));
       }
     } else {
-      YACLIB_ASSERT(this->_self.caller != this);
-      auto& core = DownCast<ResultCore<Arg, T>>(*this->_self.caller);
-      next = CallImpl(core.template MoveOrConst<IsFromUnique(Type)>());
-    }
-    if (next != nullptr) {
-      Wake(next, this);
+      auto& caller = static_cast<Caller&>(*this->_caller);
+      return CallImpl(caller.template MoveOrConst<IsFromUnique(Type)>());
     }
   }
 
-  void Drop() noexcept final {
-    auto* next = CallImpl(T::template MakeResult<Arg>(StopTag{}));
-    if (next != nullptr) {
-      Wake(next, this);
-    }
+  [[nodiscard]] YACLIB_INLINE Job* Stop() noexcept {
+    return CallImpl(T::template MakeResult<Arg>(StopTag{}));
   }
 
-  template <bool Async>
-  YACLIB_INLINE static void Release(IRef& caller) noexcept {
-    if constexpr (Async ? kAsync == AsyncType::Unique : IsFromUnique(Type)) {
-      using Caller = UniqueCore<std::conditional_t<Async, Ret, Arg>, T>;
-      static_cast<Caller&>(static_cast<BaseCore&>(caller)).DecRef();
-    } else {
-      caller.DecRef();
-    }
-  }
-
-  [[nodiscard]] YACLIB_INLINE Frame* AsyncDone() noexcept {
+  [[nodiscard]] YACLIB_INLINE Job* AsyncDone() noexcept {
     static constexpr bool AsyncShared = kAsync == AsyncType::Shared;
-    auto& core = DownCast<ResultCore<Ret, T>>(*this->_self.caller);
+    auto& core = static_cast<ResultCore<Ret, T>&>(*this->_caller);
     return Done<true>(core.template MoveOrConst<!AsyncShared>());
   }
 
-  [[nodiscard]] YACLIB_INLINE Frame* Impl([[maybe_unused]] BaseCore& caller) noexcept {
-    if constexpr (IsRun(Type)) {
-      YACLIB_ASSERT(&caller == this->_self.caller);
-      return AsyncDone();
-    } else {
-      if constexpr (kAsync != AsyncType::None) {
-        if (this->_self.unwrapping != 0) {
-          YACLIB_ASSERT(&caller == this->_self.caller);
-          return AsyncDone();
-        }
-      }
-      YACLIB_ASSERT(this->_self.caller == nullptr);
-      this->_self.caller = &caller;
-      caller.TransferExecutorTo<IsFromShared(Type)>(*this);
-      if constexpr (IsFromShared(Type) && (IsCall(Type) || kAsync != AsyncType::None)) {
-        // The callback can outlive all SharedFutures
-        // We assume ownership here and release it in Done()
-        caller.IncRef();
-      }
-      if constexpr (IsCall(Type)) {
-        this->_executor->Submit(*this);
-        return nullptr;
-      } else {
-        auto& core = DownCast<ResultCore<Arg, T>>(caller);
-        return CallImpl(core.template MoveOrConst<IsFromUnique(Type)>());
-      }
-    }
-  }
-
   template <typename R>
-  [[nodiscard]] YACLIB_INLINE Frame* CallImpl(R&& r) noexcept try {
+  [[nodiscard]] YACLIB_INLINE Job* CallImpl(R&& r) noexcept try {
     if constexpr (std::is_same_v<remove_cvref_t<R>, Unit> || is_invocable_v<Invoke, ResultArg>) {
       return CallResolveAsync(std::forward<R>(r));
     } else {
@@ -229,7 +199,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
   }
 
   template <bool Async = false, typename R>
-  [[nodiscard]] YACLIB_INLINE Frame* Done(R&& value) noexcept {
+  [[nodiscard]] YACLIB_INLINE Job* Done(R&& value) noexcept {
     // Order defined here is important:
     // 1. Save caller on stack
     // 2. Save return value to union where was caller
@@ -240,7 +210,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     // Other steps cannot be reordered, examples:
     // [] (X&& x) -> X&& { touch x, then return it by rvalue reference }
     // [X x]   () -> X&& { touch x, then return it by rvalue reference }
-    auto* caller = this->_self.caller;
+    auto* caller = this->_caller;
     this->Store(std::forward<R>(value));
 
     // We decrease the reference count in the following cases:
@@ -253,7 +223,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     //       - So in the last two cases, we assume ownership of the SharedCore beforehand and release it here
     // If Async, then we always have ownership of the async result of our callback
     if constexpr ((!IsRun(Type) && (IsFromUnique(Type) || IsCall(Type) || kAsync != AsyncType::None)) || Async) {
-      Release<Async>(*caller);
+      caller->DecRef();
     }
     if constexpr (!Async) {
       this->Destroy();
@@ -267,7 +237,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
   }
 
   template <typename R>
-  [[nodiscard]] YACLIB_INLINE Frame* CallResolveState(R&& r) {
+  [[nodiscard]] YACLIB_INLINE Job* CallResolveState(R&& r) {
     if constexpr (is_invocable_v<Invoke, Arg> || (std::is_void_v<Arg> && is_invocable_v<Invoke, Unit>)) {
       if (T::Ok(r)) {
         return CallResolveAsync(T::GetValue(std::forward<R>(r)));
@@ -301,24 +271,24 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
   }
 
   template <typename R>
-  [[nodiscard]] YACLIB_INLINE Frame* CallResolveAsync(R&& value) {
+  [[nodiscard]] YACLIB_INLINE Job* CallResolveAsync(R&& value) {
     if constexpr (kAsync != AsyncType::None) {
       auto async = CallResolveVoid(std::forward<R>(value));
       // In the case of SharedFuture we also release here because the
       // ownership needs to be 'transferred' into *this
       auto* core = async.GetCore().Release();
       if constexpr (!IsRun(Type)) {
-        Release<false>(*this->_self.caller);
-        this->_self.unwrapping = 1;
+        this->_caller->DecRef();
       }
-      this->_self.caller = core;
+      this->_caller = core;
       this->Destroy();
+      this->resume = &OnAsync;
       if constexpr (is_task_v<decltype(async)>) {
-        core->StoreCallback(*FrameOf(*this));
+        core->StoreCallback(*this);
         auto& head = *MoveToCaller(core);
         head._executor = std::move(this->_executor);
-        return FrameOf(head);
-      } else if (core->SetCallback(*FrameOf(*this))) {
+        return &head;
+      } else if (core->SetCallback(*this)) {
         return nullptr;
       } else {
         return AsyncDone();
@@ -406,12 +376,7 @@ auto* MakeCore(Func&& f) {
   using Ret = std::conditional_t<std::is_same_v<Ret0, Unit>, void, Ret0>;
   constexpr AsyncType kAsync = GetAsyncType<AsyncRet>();
   // TODO(MBkkt) Think about inline/detach optimization
-  using Core = detail::Core<Ret, Arg, T, Func&&, CoreT, kAsync>;
-  if constexpr (IsToShared(CoreT)) {
-    return MakeSharedCore<Core>(detail::kSharedRefWithFuture, std::forward<Func>(f)).Release();
-  } else {
-    return MakeUniqueCore<Core>(std::forward<Func>(f)).Release();
-  }
+  return new detail::Core<Ret, Arg, T, Func&&, CoreT, kAsync>{std::forward<Func>(f)};
 }
 
 template <typename V, typename T, typename Func>
@@ -420,7 +385,7 @@ bool TrySetCallback(UniqueCorePtr<V, T>& core, Func&& f) {
   auto* callback = MakeCore<CoreType::Detach | CoreType::FromUnique, V, T>(std::forward<Func>(f));
   callback->StoreCallback(MakeDrop());
   callback->_executor = nullptr;
-  if (core->SetCallback(*FrameOf(*callback))) {
+  if (core->SetCallback(*callback)) {
     core.Release();
     return true;
   }
@@ -456,7 +421,7 @@ auto SetCallback(FromCorePtr&& core, IExecutor* executor, Func&& f) {
   }();
 
   if constexpr (!IsLazy(CoreT)) {
-    if (auto* waiter = caller->SetInline(*FrameOf(*callback))) {
+    if (auto* waiter = caller->SetInline(*callback)) {
       Wake(waiter, caller);
     }
   }
@@ -465,7 +430,7 @@ auto SetCallback(FromCorePtr&& core, IExecutor* executor, Func&& f) {
   if constexpr (IsLazy(CoreT)) {
     static_assert(!Shared, "Shared + Lazy (SharedTask) is not supported");
     callback->next = caller;
-    caller->StoreCallback(*FrameOf(*callback));
+    caller->StoreCallback(*callback);
     return Task{IntrusivePtr<ResultCoreT>{NoRefTag{}, callback}};
   } else if constexpr (!IsDetach(CoreT)) {
     // TODO(ocelaiwo): consider adding ThenShared etc. so add SharedFuture/On here

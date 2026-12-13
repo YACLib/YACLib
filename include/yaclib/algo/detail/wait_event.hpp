@@ -1,51 +1,48 @@
 #pragma once
 
 #include <yaclib/algo/detail/base_core.hpp>
-#include <yaclib/algo/detail/frame.hpp>
 #include <yaclib/algo/detail/shared_event.hpp>
 #include <yaclib/util/detail/set_deleter.hpp>
 
 namespace yaclib::detail {
 
 template <typename Derived>
-struct CallCallback {
-  CallCallback() noexcept : _call{&Resume} {
+struct CallCallback : Job {
+  CallCallback() noexcept : Job{&OnResult} {
   }
 
-  Frame& GetCall() noexcept {
-    return _call.frame;
+  Job& GetCall() noexcept {
+    return *this;
   }
 
   template <bool Shared>
-  [[nodiscard]] Frame* Done(BaseCore& /*caller*/) noexcept {
+  [[nodiscard]] Job* Done(BaseCore& /*caller*/) noexcept {
     static_cast<Derived&>(*this).Sub(1);
     return nullptr;
   }
 
  private:
-  static void Resume(Frame* self, BaseCore* caller) {
-    std::ignore = reinterpret_cast<CallCallback*>(self)->template Done<false>(*caller);
+  static void* OnResult(Job* self, Job* from) {
+    std::ignore = static_cast<CallCallback&>(*self).template Done<false>(static_cast<BaseCore&>(*from));
+    return nullptr;
   }
-
-  Waiter _call;
 };
 
 template <typename Derived>
-struct DropCallback {
-  DropCallback() noexcept : _drop{&Resume} {
+struct DropCallback : Job {
+  DropCallback() noexcept : Job{&OnResult} {
   }
 
-  Frame& GetDrop() noexcept {
-    return _drop.frame;
+  Job& GetDrop() noexcept {
+    return *this;
   }
 
  private:
-  static void Resume(Frame* self, BaseCore* caller) {
-    caller->DecRef();
-    static_cast<Derived&>(*reinterpret_cast<DropCallback*>(self)).Sub(1);
+  static void* OnResult(Job* self, Job* from) {
+    static_cast<BaseCore&>(*from).DecRef();
+    static_cast<Derived&>(static_cast<DropCallback&>(*self)).Sub(1);
+    return nullptr;
   }
-
-  Waiter _drop;
 };
 
 template <typename Event, template <typename...> typename Counter, template <typename...> typename... Callbacks>

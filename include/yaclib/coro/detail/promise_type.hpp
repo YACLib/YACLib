@@ -1,44 +1,34 @@
 #pragma once
 
-#include <yaclib/algo/detail/frame.hpp>
 #include <yaclib/algo/detail/shared_core.hpp>
 #include <yaclib/algo/detail/unique_core.hpp>
+#include <yaclib/algo/detail/wake.hpp>
 #include <yaclib/coro/coro.hpp>
-#include <yaclib/util/detail/atomic_counter.hpp>
 #include <yaclib/util/intrusive_ptr.hpp>
 
 #include <exception>
 
 namespace yaclib::detail {
 
-template <typename V, typename T>
-class SharedPromiseCore : public AtomicCounter<SharedCore<V, T>, FrameDeleter> {
- public:
-  SharedPromiseCore() noexcept : AtomicCounter<SharedCore<V, T>, FrameDeleter>{kSharedRefWithFuture} {
+#if YACLIB_SYMMETRIC_TRANSFER != 0
+YACLIB_INLINE yaclib_std::coroutine_handle<> Transfer(void* coroutine) noexcept {
+  if (coroutine != nullptr) {
+    return yaclib_std::coroutine_handle<>::from_address(coroutine);
   }
+  return yaclib_std::noop_coroutine();
+}
+#endif
 
- private:
-  void IncRef() noexcept final {
-    this->Add(1);
-  }
-  std::size_t GetRef() noexcept final {
-    return this->Get(std::memory_order_acquire);
-  }
-  void DecRef() noexcept final {
-    this->Sub(1);
-  }
-};
-
-template <typename V, typename T, bool Shared>
-using PromiseTypeBase = std::conditional_t<Shared, SharedPromiseCore<V, T>, UniqueCore<V, T>>;
-
-struct Relay {
-  ResumeFn resume;
-};
+YACLIB_INLINE yaclib_std::coroutine_handle<> HandleOf(BaseCore& promise) noexcept {
+  return yaclib_std::coroutine_handle<>::from_address(Step(&promise, nullptr));
+}
 
 template <typename V, typename T, bool Lazy, bool Shared>
-class PromiseType final : public PromiseTypeBase<V, T, Shared>, private Relay {
+class PromiseType final : public std::conditional_t<Shared, SharedCore<V, T>, UniqueCore<V, T>> {
   static_assert(!Lazy || !Shared, "Not supported");
+
+  using Base = std::conditional_t<Shared, SharedCore<V, T>, UniqueCore<V, T>>;
+  using Handle = yaclib_std::coroutine_handle<PromiseType>;
 
  public:
   struct FinalAwaiter final {
@@ -46,17 +36,12 @@ class PromiseType final : public PromiseTypeBase<V, T, Shared>, private Relay {
       return false;
     }
 
-    YACLIB_INLINE auto await_suspend(yaclib_std::coroutine_handle<PromiseType> handle) const noexcept {
-      auto& promise = handle.promise();
+    YACLIB_INLINE auto await_suspend(Handle handle) const noexcept {
+      auto* next = handle.promise().Complete();
 #if YACLIB_FINAL_SUSPEND_TRANSFER != 0
-      if constexpr (Shared) {
-        promise.SetResult();
-        return yaclib_std::coroutine_handle<>{yaclib_std::noop_coroutine()};
-      } else {
-        return yaclib_std::coroutine_handle<>::from_address(static_cast<Relay*>(&promise));
-      }
+      return Transfer(next);
 #else
-      promise.Complete();
+      Continue(next);
 #endif
     }
 
@@ -64,13 +49,10 @@ class PromiseType final : public PromiseTypeBase<V, T, Shared>, private Relay {
     }
   };
 
- public:
-  PromiseType() noexcept : Relay{&Finish} {
+  PromiseType() noexcept : Base{&OnRun, &Destroy} {
   }  // get_return_object is gonna be invoked right after ctor
 
   auto get_return_object() noexcept {
-    static_assert(alignof(PromiseType) <= kFrameSize, "A coroutine promise has to follow its frame header");
-    YACLIB_ASSERT(Handle().address() == FrameOf(*this));
     if constexpr (Shared) {
       return SharedFuture<V, T>{SharedCorePtr<V, T>{NoRefTag{}, this}};
     } else if constexpr (Lazy) {
@@ -105,38 +87,43 @@ class PromiseType final : public PromiseTypeBase<V, T, Shared>, private Relay {
     this->Store(Unit{});
   }
 
-  [[nodiscard]] auto Handle() noexcept {
-    auto handle = yaclib_std::coroutine_handle<PromiseType>::from_promise(*this);
-    YACLIB_ASSERT(handle);
-    return handle;
+ private:
+  static void* OnRun(Job* self, Job* from) {
+    if (self->Dropped()) {
+      return OnDrop(self, from);
+    }
+    return Handle::from_promise(static_cast<PromiseType&>(*self)).address();
   }
 
- private:
-  static void Finish(Frame* self, BaseCore* /*caller*/) {
-    auto& promise = static_cast<PromiseType&>(*reinterpret_cast<Relay*>(self));
-    if constexpr (!Shared) {
-      auto* next = promise.SetResult();
-      if (next != nullptr) {
-        YACLIB_WAKE(next, &promise);
+  YACLIB_NOINLINE static void* OnDrop(Job* self, Job* /*from*/) {
+    auto& promise = static_cast<PromiseType&>(*self);
+    promise.Store(StopTag{});
+    if constexpr (Shared) {
+      promise.SetResult();
+    } else if (auto* next = promise.SetResult()) {
+      YACLIB_WAKE(next, self);
+    }
+    return nullptr;
+  }
+
+  static void Destroy(BaseCore* self) noexcept {
+    auto& promise = static_cast<PromiseType&>(*self);
+    if constexpr (Shared) {
+      if (!promise.Unref()) {
+        return;
       }
     }
+    Handle::from_promise(promise).destroy();
   }
 
-  void Complete() noexcept {
+  [[nodiscard]] void* Complete() noexcept {
     if constexpr (Shared) {
       this->SetResult();
-    } else if (auto* next = this->SetResult()) {
-      Wake(next, this);
+      return nullptr;
+    } else {
+      auto* next = this->SetResult();
+      return next != nullptr ? Step(next, this) : nullptr;
     }
-  }
-
-  void Call() noexcept final {
-    Handle().resume();
-  }
-
-  void Drop() noexcept final {
-    this->Store(StopTag{});
-    Complete();
   }
 };
 
