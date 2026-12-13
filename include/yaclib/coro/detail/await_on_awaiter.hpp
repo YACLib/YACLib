@@ -16,37 +16,19 @@ using AwaitOnCounterT =
   std::conditional_t<Single, OneCounter<NopeBase, NopeDeleter>, AtomicCounter<NopeBase, NopeDeleter>>;
 
 template <bool Single, typename E>
-class AwaitOnEvent : public InlineCore, public AwaitOnCounterT<Single> {
+class AwaitOnEvent : public Waiter, public AwaitOnCounterT<Single> {
  public:
   static constexpr auto kShared = false;
 
-  AwaitOnEvent& GetCall() noexcept {
-    return *this;
+  Frame& GetCall() noexcept {
+    return this->frame;
   }
 
-  explicit AwaitOnEvent(std::size_t n) noexcept : AwaitOnCounterT<Single>{n} {
+  explicit AwaitOnEvent(std::size_t n) noexcept : Waiter{&Resume}, AwaitOnCounterT<Single>{n} {
   }
 
-  [[nodiscard]] InlineCore* Here(InlineCore& caller) noexcept final {
-    return Impl<false>(caller);
-  }
-  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept final {
-    return Impl<false>(caller);
-  }
-
-#if YACLIB_SYMMETRIC_TRANSFER != 0
-  [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& caller) noexcept final {
-    return Impl<true>(caller);
-  }
-#endif
-
- protected:
-  BaseCore* job{nullptr};
-  E* executor{nullptr};
-
- private:
-  template <bool SymmetricTransfer>
-  [[nodiscard]] YACLIB_INLINE auto Impl(InlineCore& /*caller*/) noexcept {
+  template <bool Shared>
+  [[nodiscard]] Frame* Done(BaseCore& /*caller*/) noexcept {
     if constexpr (Single) {
       executor->Submit(*job);
     } else {
@@ -55,7 +37,16 @@ class AwaitOnEvent : public InlineCore, public AwaitOnCounterT<Single> {
         executor->Submit(*job);
       }
     }
-    return Noop<SymmetricTransfer>();
+    return nullptr;
+  }
+
+ protected:
+  BaseCore* job{nullptr};
+  E* executor{nullptr};
+
+ private:
+  static void Resume(Frame* self, BaseCore* caller) {
+    std::ignore = static_cast<AwaitOnEvent&>(*reinterpret_cast<Waiter*>(self)).template Done<false>(*caller);
   }
 };
 
@@ -77,7 +68,7 @@ struct [[nodiscard]] AwaitOnAwaiter final : AwaitOnEvent<true, E> {
     Handle caller_handle{*this->job};
     this->job = &core;
 
-    if (!caller_handle.SetCallback(*this)) {
+    if (!caller_handle.SetCallback(this->GetCall())) {
       this->executor->Submit(core);
     }
   }

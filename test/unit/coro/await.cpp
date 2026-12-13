@@ -1008,6 +1008,36 @@ TEST(Recursion, LazyCoro) {
   EXPECT_EQ(recursiveLazyCoro(kLazyCoroRecursion).Get().Ok(), 42);
 }
 
+yaclib::Future<int> AwaitAndReturn(yaclib::Future<int> f) {
+  co_return co_await std::move(f);
+}
+
+TEST(Recursion, ThenChainAfterCoro) {
+  auto [f, p] = yaclib::MakeContract<int>();
+  auto chain = AwaitAndReturn(std::move(f));
+  for (int i = 0; i != kLazyRecursion; ++i) {
+    chain = std::move(chain).ThenInline([](int x) {
+      return x + 1;
+    });
+  }
+  std::move(p).Set(0);
+  EXPECT_EQ(std::move(chain).Get().Ok(), kLazyRecursion);
+}
+
+yaclib::Task<int> AwaitLazyChain(int length) {
+  auto chain = yaclib::MakeTask(0);
+  for (int i = 0; i != length; ++i) {
+    chain = std::move(chain).ThenInline([](int x) {
+      return x + 1;
+    });
+  }
+  co_return co_await std::move(chain);
+}
+
+TEST(Recursion, AwaitLazyChain) {
+  EXPECT_EQ(AwaitLazyChain(kLazyRecursion).Get().Ok(), kLazyRecursion);
+}
+
 TEST(Recursion, EagerCoro) {
   // honest recursion, in clang debug/release produce recursion frames
   EXPECT_EQ(recursiveEagerCoro(kEagerRecursion).Get().Ok(), 42);

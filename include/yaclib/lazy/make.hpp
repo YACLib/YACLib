@@ -26,8 +26,18 @@ class ReadyCore : public UniqueCore<V, T> {
     }
   }
 
+  static void Resume(Frame* self, BaseCore* /*caller*/) {
+    auto& core = static_cast<ReadyCore&>(JobOf(*self));
+    auto* next = core.SetResult();
+    if (next != nullptr) {
+      YACLIB_WAKE(next, &core);
+    }
+  }
+
   void Call() noexcept final {
-    Loop(this, this->template SetResult<false>());
+    if (auto* next = this->SetResult()) {
+      Wake(next, this);
+    }
   }
 
   void Drop() noexcept final {
@@ -35,15 +45,6 @@ class ReadyCore : public UniqueCore<V, T> {
     this->Store(StopTag{});
     Call();
   }
-
-  [[nodiscard]] InlineCore* Here(InlineCore& /*caller*/) noexcept final {
-    return this->template SetResult<false>();
-  }
-#if YACLIB_SYMMETRIC_TRANSFER != 0
-  [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& /*caller*/) noexcept final {
-    return this->template SetResult<true>();
-  }
-#endif
 };
 
 }  // namespace detail
@@ -55,15 +56,15 @@ template <typename V = Unit, typename T = DefaultTrait, typename... Args>
 /*Task*/ auto MakeTask(Args&&... args) {
   if constexpr (sizeof...(Args) == 0) {
     using Value = std::conditional_t<std::is_same_v<V, Unit>, void, V>;
-    return Task{detail::UniqueCorePtr<Value, T>{MakeUnique<detail::ReadyCore<Value, T>>(std::in_place)}};
+    return Task{detail::UniqueCorePtr<Value, T>{detail::MakeUniqueCore<detail::ReadyCore<Value, T>>(std::in_place)}};
   } else if constexpr (std::is_same_v<V, Unit>) {
     using Head = std::decay_t<head_t<Args&&...>>;
     using Value = std::conditional_t<std::is_same_v<Head, Unit>, void, Head>;
     return Task{detail::UniqueCorePtr<Value, T>{
-      MakeUnique<detail::ReadyCore<Value, T>>(std::in_place, std::forward<Args>(args)...)}};
+      detail::MakeUniqueCore<detail::ReadyCore<Value, T>>(std::in_place, std::forward<Args>(args)...)}};
   } else {
-    return Task{
-      detail::UniqueCorePtr<V, T>{MakeUnique<detail::ReadyCore<V, T>>(std::in_place, std::forward<Args>(args)...)}};
+    return Task{detail::UniqueCorePtr<V, T>{
+      detail::MakeUniqueCore<detail::ReadyCore<V, T>>(std::in_place, std::forward<Args>(args)...)}};
   }
 }
 

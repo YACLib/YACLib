@@ -50,7 +50,11 @@ class PromiseCore : public std::conditional_t<Shared, SharedCore<V, T>, UniqueCo
   void Drop() noexcept final {
     this->Destroy();
     this->Store(StopTag{});
-    Loop(this, this->template SetResult<false>());
+    if constexpr (Shared) {
+      this->SetResult();
+    } else if (auto* waiter = this->SetResult()) {
+      Wake(waiter, this);
+    }
   }
 };
 
@@ -60,9 +64,9 @@ YACLIB_INLINE auto* MakeRunCore(Func&& f) {
     constexpr auto CoreT = CoreType::Run | CoreType::Call | (Shared ? CoreType::ToShared : CoreType::ToUnique);
     return MakeCore<CoreT, void, T>(std::forward<Func>(f));
   } else if constexpr (Shared) {
-    return MakeShared<PromiseCore<V, T, Func&&, true>>(kSharedRefWithFuture, std::forward<Func>(f)).Release();
+    return MakeSharedCore<PromiseCore<V, T, Func&&, true>>(kSharedRefWithFuture, std::forward<Func>(f)).Release();
   } else {
-    return MakeUnique<PromiseCore<V, T, Func&&, false>>(std::forward<Func>(f)).Release();
+    return MakeUniqueCore<PromiseCore<V, T, Func&&, false>>(std::forward<Func>(f)).Release();
   }
 }
 

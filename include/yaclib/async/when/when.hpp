@@ -1,6 +1,6 @@
 #pragma once
 
-#include <yaclib/algo/detail/inline_core.hpp>
+#include <yaclib/algo/detail/frame.hpp>
 #include <yaclib/algo/detail/result_core.hpp>
 #include <yaclib/algo/detail/unique_core.hpp>
 #include <yaclib/async/contract.hpp>
@@ -93,28 +93,20 @@ YACLIB_INLINE void Consume(Strategy& st, Core& core, std::size_t index) {
 }
 
 template <typename Combinator, typename Core, std::size_t Index>
-struct CombinatorCallback final : detail::InlineCore {
-  CombinatorCallback(Combinator* self = nullptr) : _self{self} {
+struct CombinatorCallback final {
+  CombinatorCallback(Combinator* self = nullptr) noexcept : _waiter{&Resume}, _self{self} {
   }
 
-  [[nodiscard]] InlineCore* Here(InlineCore& caller) noexcept final {
-    Impl(caller);
-    return nullptr;
+  detail::Frame& GetFrame() noexcept {
+    return _waiter.frame;
   }
-  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept final {
-    Impl(caller);
-    return nullptr;
-  }
-
-#if YACLIB_SYMMETRIC_TRANSFER != 0
-  [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& caller) noexcept final {
-    Impl(caller);
-    return yaclib_std::noop_coroutine();
-  }
-#endif
 
  private:
-  YACLIB_INLINE void Impl(InlineCore& caller) {
+  static void Resume(detail::Frame* self, detail::BaseCore* caller) {
+    reinterpret_cast<CombinatorCallback*>(self)->Impl(*caller);
+  }
+
+  YACLIB_INLINE void Impl(detail::BaseCore& caller) {
     auto& core = DownCast<Core>(caller);
     if constexpr (Index == kDynamicTag) {
       auto index = this - _self->callbacks.data();
@@ -125,6 +117,7 @@ struct CombinatorCallback final : detail::InlineCore {
     _self->DecRef();
   }
 
+  detail::Waiter _waiter;
   Combinator* _self;
 };
 
@@ -139,7 +132,7 @@ struct CoreSignature {
 };
 
 template <typename Strategy, typename Core>
-struct SingleCombinator : detail::InlineCore {
+struct SingleCombinator : IRef {
   SingleCombinator(std::size_t count, typename Strategy::PromiseType p) : st{count, std::move(p)} {
   }
 
@@ -161,7 +154,7 @@ struct SingleCombinator : detail::InlineCore {
         st.Register(i, core);
       }
 
-      if (!core.SetCallback(*this)) {
+      if (!core.SetCallback(_callback.GetFrame())) {
         Consume(st, core, i);
         DecRef();
       }
@@ -170,21 +163,7 @@ struct SingleCombinator : detail::InlineCore {
     }
   }
 
-  [[nodiscard]] InlineCore* Here(InlineCore& caller) noexcept final {
-    Impl(caller);
-    return nullptr;
-  }
-  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept final {
-    Impl(caller);
-    return nullptr;
-  }
-
-#if YACLIB_SYMMETRIC_TRANSFER != 0
-  [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& caller) noexcept final {
-    Impl(caller);
-    return yaclib_std::noop_coroutine();
-  }
-#endif
+  Strategy st;
 
  private:
   void SetCore(Core& core, std::size_t i) {
@@ -192,19 +171,13 @@ struct SingleCombinator : detail::InlineCore {
       st.Register(i, core);
     }
 
-    if (!core.SetCallback(*this)) {
+    if (!core.SetCallback(_callback.GetFrame())) {
       Consume<0>(st, core);
       DecRef();
     }
   }
 
-  YACLIB_INLINE void Impl(InlineCore& caller) {
-    auto& core = DownCast<Core>(caller);
-    Consume<0>(st, core);
-    DecRef();
-  }
-
-  Strategy st;
+  CombinatorCallback<SingleCombinator, Core, 0> _callback{this};
 };
 
 template <typename Strategy, typename... Cores>
@@ -264,7 +237,7 @@ struct StaticCombinator : IRef {
       st.Register(Index, core);
     }
 
-    if (!core.SetCallback(callback)) {
+    if (!core.SetCallback(callback.GetFrame())) {
       Consume<Index>(st, core);
       DecRef();
     }
@@ -308,7 +281,7 @@ struct DynamicCombinator : IRef {
         st.Register(i, core);
       }
 
-      if (!core.SetCallback(callbacks[i])) {
+      if (!core.SetCallback(callbacks[i].GetFrame())) {
         Consume(st, core, i);
         DecRef();
       }
@@ -337,7 +310,7 @@ auto When(Futures... futures) {
       std::conditional_t<(... && std::is_same_v<Head, typename Futures::Core>), Head,
                          std::conditional_t<(... && (std::is_same_v<Value, typename Futures::Core::Value> &&
                                                      std::is_same_v<Trait, typename Futures::Core::Trait>)),
-                                            detail::ResultCore<Value, Trait>, detail::InlineCore>>;
+                                            detail::ResultCore<Value, Trait>, detail::BaseCore>>;
 
     using S = Strategy<F, OutputValue, OutputTrait, InputCore>;
 

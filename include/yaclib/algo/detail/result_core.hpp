@@ -63,8 +63,8 @@ class ResultCore : public BaseCore {
   };
 
  protected:
-  template <bool SymmetricTransfer, bool Shared>
-  [[nodiscard]] YACLIB_INLINE auto Impl(InlineCore& caller) noexcept {
+  template <bool Shared>
+  [[nodiscard]] YACLIB_INLINE Frame* Impl(BaseCore& caller) noexcept {
     if constexpr (std::is_copy_constructible_v<wrap_void_t<V>>) {
       // Copy values can come from both Unique and Shared cores
       const auto ref = caller.GetRef();
@@ -72,7 +72,7 @@ class ResultCore : public BaseCore {
         // This is a Shared core and Shared futures exist and/or not
         // the last callback in the list, the value may not be moved
         ResultCore<V, T>::Store(DownCast<ResultCore<V, T>>(caller).Get());
-        return BaseCore::SetResultImpl<SymmetricTransfer, Shared>();
+        return Publish<Shared>();
       }
       // ref == 1: This is a Unique core, move the value and destroy the core
       // ref == 2: This is a Shared core, no more SharedFutures exist and the
@@ -81,16 +81,26 @@ class ResultCore : public BaseCore {
       if (ref == 1) {
         caller.DecRef();
       }
-      return BaseCore::SetResultImpl<SymmetricTransfer, Shared>();
+      return Publish<Shared>();
     } else if constexpr (std::is_move_constructible_v<wrap_void_t<V>>) {
       // Move-only values are from Unique cores only
       ResultCore<V, T>::Store(std::move(DownCast<ResultCore<V, T>>(caller).Get()));
       caller.DecRef();
-      return BaseCore::SetResultImpl<SymmetricTransfer, Shared>();
+      return Publish<Shared>();
     } else {
       // Unreachable, cannot set callbacks on immovable cores
       YACLIB_PURE_VIRTUAL();
-      return Noop<SymmetricTransfer>();
+      return nullptr;
+    }
+  }
+
+  template <bool Shared>
+  [[nodiscard]] YACLIB_INLINE Frame* Publish() noexcept {
+    if constexpr (Shared) {
+      BaseCore::SetSharedResultImpl();
+      return nullptr;
+    } else {
+      return BaseCore::SetResultImpl();
     }
   }
 };

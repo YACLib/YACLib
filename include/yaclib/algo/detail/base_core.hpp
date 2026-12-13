@@ -1,20 +1,16 @@
 #pragma once
 
-#include <yaclib/algo/detail/inline_core.hpp>
+#include <yaclib/algo/detail/frame.hpp>
 #include <yaclib/exe/executor.hpp>
 #include <yaclib/exe/inline.hpp>
 #include <yaclib/util/type_traits.hpp>
-
-#if YACLIB_CORO != 0
-#  include <yaclib/coro/coro.hpp>
-#endif
 
 #include <limits>
 #include <yaclib_std/atomic>
 
 namespace yaclib::detail {
 
-class BaseCore : public InlineCore {
+class BaseCore : public Job {
   friend struct UniqueHandle;
   friend struct SharedHandle;
 
@@ -36,62 +32,50 @@ class BaseCore : public InlineCore {
     }
   }
 
-#if YACLIB_CORO != 0
-  [[nodiscard]] virtual yaclib_std::coroutine_handle<> Curr() noexcept {
-    YACLIB_PURE_VIRTUAL();
-    return {};
-  }
-#endif
-
   IExecutorPtr _executor{NoRefTag{}, &MakeInline()};
 
  protected:
   explicit BaseCore(State state) noexcept : _callback{state} {
+    static_assert(sizeof(Job) == kNodeOffset - kFrameSize + sizeof(Node));
+    YACLIB_ASSERT(&static_cast<Node&>(*this) == &NodeOf(*FrameOf(*this)));
   }
 
-  void StoreCallbackImpl(InlineCore& callback) noexcept {
+  void StoreCallbackImpl(Frame& waiter) noexcept {
     YACLIB_ASSERT(_callback.load(std::memory_order_relaxed) == kEmpty);
-    _callback.store(reinterpret_cast<std::uintptr_t>(&callback), std::memory_order_relaxed);
+    _callback.store(reinterpret_cast<std::uintptr_t>(&waiter), std::memory_order_relaxed);
   }
 
   template <bool Shared>
-  [[nodiscard]] bool SetCallbackImpl(InlineCore& callback) noexcept;
+  [[nodiscard]] bool SetCallbackImpl(Frame& waiter) noexcept;
 
   [[nodiscard]] bool ResetImpl() noexcept;
 
-  template <bool SymmetricTransfer, bool Shared>
-  [[nodiscard]] Transfer<SymmetricTransfer> SetInlineImpl(InlineCore& callback) noexcept;
+  [[nodiscard]] Frame* SetResultImpl() noexcept;
 
-  template <bool SymmetricTransfer, bool Shared>
-  [[nodiscard]] Transfer<SymmetricTransfer> SetResultImpl() noexcept;
+  void SetSharedResultImpl() noexcept;
 
   yaclib_std::atomic_uintptr_t _callback;
 };
 
 struct UniqueHandle {
-  void StoreCallback(InlineCore& callback) noexcept {
-    core.StoreCallbackImpl(callback);
+  void StoreCallback(Frame& waiter) noexcept {
+    core.StoreCallbackImpl(waiter);
   }
 
-  bool SetCallback(InlineCore& callback) noexcept {
-    return core.SetCallbackImpl<false>(callback);
+  bool SetCallback(Frame& waiter) noexcept {
+    return core.SetCallbackImpl<false>(waiter);
   }
 
   bool Reset() noexcept {
     return core.ResetImpl();
   }
 
-  template <bool SymmetricTransfer>
-  [[nodiscard]] Transfer<SymmetricTransfer> SetResult() noexcept {
-    return core.SetResultImpl<SymmetricTransfer, false>();
-  }
-
   BaseCore& core;
 };
 
 struct SharedHandle {
-  bool SetCallback(InlineCore& callback) noexcept {
-    return core.SetCallbackImpl<true>(callback);
+  bool SetCallback(Frame& waiter) noexcept {
+    return core.SetCallbackImpl<true>(waiter);
   }
 
   BaseCore& core;

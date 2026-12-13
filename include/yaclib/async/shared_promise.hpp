@@ -34,9 +34,7 @@ class SharedPromise final {
       _core->Store(std::forward<Args>(args)...);
     }
 
-    auto released = _core.Release();
-    // The result will always be null
-    std::ignore = released->template SetResult<false>();
+    _core.Release()->SetResult();
   }
 
   ~SharedPromise() {

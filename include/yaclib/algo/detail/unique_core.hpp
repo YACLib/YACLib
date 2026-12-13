@@ -13,18 +13,26 @@ class UniqueCore : public ResultCore<V, T> {
  public:
   using Result = typename ResultCore<V, T>::Result;
 
-  [[nodiscard]] InlineCore* Here(InlineCore& caller) noexcept override {
-    return ResultCore<V, T>::template Impl<false, false>(caller);
-  }
-  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept override {
-    return ResultCore<V, T>::template Impl<false, false>(caller);
+  static void Resume(Frame* self, BaseCore* caller) {
+    auto& core = static_cast<UniqueCore&>(JobOf(*self));
+    auto* next = core.template Impl<false>(*caller);
+    if (next != nullptr) {
+      YACLIB_WAKE(next, &core);
+    }
   }
 
-#if YACLIB_SYMMETRIC_TRANSFER != 0
-  [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& caller) noexcept override {
-    return ResultCore<V, T>::template Impl<true, false>(caller);
+  void IncRef() noexcept final {
+    YACLIB_PURE_VIRTUAL();
   }
-#endif
+
+  std::size_t GetRef() noexcept final {
+    return 1;
+  }
+
+  void DecRef() noexcept final {
+    auto* frame = FrameOf(*this);
+    frame->destroy(frame);
+  }
 
   Result Retire() final {
     if constexpr (std::is_move_constructible_v<wrap_void_t<V>>) {
@@ -37,30 +45,20 @@ class UniqueCore : public ResultCore<V, T> {
     }
   }
 
-  void StoreCallback(InlineCore& callback) noexcept {
-    BaseCore::StoreCallbackImpl(callback);
+  void StoreCallback(Frame& waiter) noexcept {
+    BaseCore::StoreCallbackImpl(waiter);
   }
 
-  [[nodiscard]] bool SetCallback(InlineCore& callback) noexcept {
-    return BaseCore::SetCallbackImpl<false>(callback);
+  [[nodiscard]] bool SetCallback(Frame& waiter) noexcept {
+    return BaseCore::SetCallbackImpl<false>(waiter);
   }
 
-  // Sometimes we know it will be last callback in cycle, so we want call it right now, instead of SetInline
-  void CallInline(InlineCore& callback) noexcept {
-    if (!SetCallback(callback)) {
-      [[maybe_unused]] auto* next = callback.Here(*this);
-      YACLIB_ASSERT(next == nullptr);
-    }
+  [[nodiscard]] Frame* SetInline(Frame& waiter) noexcept {
+    return SetCallback(waiter) ? nullptr : &waiter;
   }
 
-  template <bool SymmetricTransfer>
-  [[nodiscard]] Transfer<SymmetricTransfer> SetInline(InlineCore& callback) noexcept {
-    return BaseCore::SetInlineImpl<SymmetricTransfer, false>(callback);
-  }
-
-  template <bool SymmetricTransfer>
-  [[nodiscard]] Transfer<SymmetricTransfer> SetResult() noexcept {
-    return BaseCore::SetResultImpl<SymmetricTransfer, false>();
+  [[nodiscard]] Frame* SetResult() noexcept {
+    return BaseCore::SetResultImpl();
   }
 };
 

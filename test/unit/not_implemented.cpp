@@ -23,7 +23,7 @@ void CheckCall() {
   core.Job::Call();
 }
 
-TEST(InlineCore, Call) {
+TEST(Job, Call) {
 #ifndef YACLIB_LOG_DEBUG
   CheckCall();
 #else
@@ -37,29 +37,13 @@ void CheckDrop() {
   core.Job::Drop();
 }
 
-TEST(InlineCore, Drop) {
+TEST(Job, Drop) {
 #ifndef YACLIB_LOG_DEBUG
   CheckDrop();
 #else
   EXPECT_FATAL_FAILURE(CheckDrop(), "");
 #endif
 }
-
-#if YACLIB_CORO != 0
-void CheckCurr() {
-  auto [f, p] = yaclib::MakeContract();
-  auto& core = *p.GetCore();
-  std::ignore = core.BaseCore::Curr();
-}
-
-TEST(BaseCore, Curr) {
-#  ifndef YACLIB_LOG_DEBUG
-  CheckCurr();
-#  else
-  EXPECT_FATAL_FAILURE(CheckCurr(), "");
-#  endif
-}
-#endif
 
 struct NonMovable {
   NonMovable() = default;
@@ -72,7 +56,7 @@ void CheckResultCoreImplNonMovable() {
   auto [f2, p2] = yaclib::MakeContract<NonMovable>();
   auto* f1_core = f1.GetCore().Release();
   auto* p2_core = p2.GetCore().Get();
-  std::ignore = f1_core->SetCallback(*p2_core);
+  std::ignore = f1_core->SetCallback(*yaclib::detail::FrameOf(*p2_core));
   std::move(p1).Set();
   f1_core->DecRef();
 }
@@ -122,7 +106,7 @@ TEST(DefaultEvent, Reset) {
 
 TEST(CoroDummy, DestroyResume) {
 #if YACLIB_CORO != 0
-  yaclib::detail::DestroyAwaiter d;
+  yaclib::detail::PromiseType<void, yaclib::DefaultTrait, false, false>::FinalAwaiter d;
   d.await_resume();
 #else
   GTEST_SKIP();

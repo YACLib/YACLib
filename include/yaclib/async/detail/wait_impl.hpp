@@ -24,7 +24,7 @@ bool WaitRange(Event& event, const Timeout& timeout, Range&& range, std::size_t 
         if constexpr (std::is_same_v<UniqueHandle, decltype(handle)>) {
           return handle.SetCallback(event.GetCall());
         } else {
-          return handle.SetCallback(event.callbacks[callback_count++]);
+          return handle.SetCallback(event.callbacks[callback_count++].GetFrame());
         }
       });
     } else {

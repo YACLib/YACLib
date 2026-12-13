@@ -2,6 +2,8 @@
 
 #include <yaclib/algo/detail/result_core.hpp>
 
+#include <tuple>
+
 namespace yaclib::detail {
 
 // 3 refs for the promise (1 for the promise itself and 2 for the last callback)
@@ -16,18 +18,10 @@ class SharedCore : public ResultCore<V, T> {
  public:
   using Result = typename ResultCore<V, T>::Result;
 
-  [[nodiscard]] InlineCore* Here(InlineCore& caller) noexcept override {
-    return ResultCore<V, T>::template Impl<false, true>(caller);
+  static void Resume(Frame* self, BaseCore* caller) {
+    auto& core = static_cast<SharedCore&>(JobOf(*self));
+    std::ignore = core.template Impl<true>(*caller);
   }
-  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept override {
-    return ResultCore<V, T>::template Impl<false, true>(caller);
-  }
-
-#if YACLIB_SYMMETRIC_TRANSFER != 0
-  [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& caller) noexcept override {
-    return ResultCore<V, T>::template Impl<true, true>(caller);
-  }
-#endif
 
   Result Retire() final {
     // Higher refcount can be alive SharedFutures or transient refs of this core's
@@ -39,22 +33,20 @@ class SharedCore : public ResultCore<V, T> {
     return result;
   }
 
-  [[nodiscard]] bool SetCallback(InlineCore& callback) noexcept {
-    return BaseCore::SetCallbackImpl<true>(callback);
+  [[nodiscard]] bool SetCallback(Frame& waiter) noexcept {
+    return BaseCore::SetCallbackImpl<true>(waiter);
   }
 
   // Users should be cautious calling SetInline on a SharedCore
   // because the core's lifetime is managed by the SharedPromise and
   // SharedFutures and they might all be gone by the time
   // the callback is called
-  template <bool SymmetricTransfer>
-  [[nodiscard]] Transfer<SymmetricTransfer> SetInline(InlineCore& callback) noexcept {
-    return BaseCore::SetInlineImpl<SymmetricTransfer, true>(callback);
+  [[nodiscard]] Frame* SetInline(Frame& waiter) noexcept {
+    return SetCallback(waiter) ? nullptr : &waiter;
   }
 
-  template <bool SymmetricTransfer>
-  [[nodiscard]] Transfer<SymmetricTransfer> SetResult() noexcept {
-    return BaseCore::SetResultImpl<SymmetricTransfer, true>();
+  void SetResult() noexcept {
+    BaseCore::SetSharedResultImpl();
   }
 };
 

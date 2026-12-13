@@ -60,7 +60,9 @@ class YACLIB_TRIVIAL_ABI Promise final {
       _core->Store(std::forward<Args>(args)...);
     }
     auto* core = _core.Release();
-    detail::Loop(core, core->template SetResult<false>());
+    if (auto* waiter = core->SetResult()) {
+      detail::Wake(waiter, core);
+    }
   }
 
   /**

@@ -2,7 +2,6 @@
 #include <util/error_code.hpp>
 #include <util/error_suite.hpp>
 
-#include <yaclib/algo/detail/inline_core.hpp>
 #include <yaclib/algo/detail/result_core.hpp>
 #include <yaclib/async/contract.hpp>
 #include <yaclib/async/future.hpp>
