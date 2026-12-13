@@ -16,8 +16,11 @@ class SharedCore : public ResultCore<V, T> {
 
   template <Job::DestroyFn Delete>
   static void Release(Job* self) noexcept {
-    if (static_cast<SharedCore&>(*self).Unref()) {
+    auto& core = static_cast<SharedCore&>(*self);
+    if (core._refs.load(std::memory_order_acquire) <= 1) {
       Delete(self);
+    } else {
+      core.DecRef();
     }
   }
 
@@ -37,13 +40,9 @@ class SharedCore : public ResultCore<V, T> {
   }
 
   void DecRef() noexcept {
-    auto refs = _refs.load(std::memory_order_acquire);
-    do {
-      if (refs == 1) {
-        BaseCore::DecRef();
-        return;
-      }
-    } while (!_refs.compare_exchange_weak(refs, refs - 1, std::memory_order_release, std::memory_order_acquire));
+    if (Unref()) {
+      BaseCore::DecRef();
+    }
   }
 
   [[nodiscard]] std::size_t GetRef() const noexcept {

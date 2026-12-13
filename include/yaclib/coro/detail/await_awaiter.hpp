@@ -119,17 +119,15 @@ class AwaitEvent : public Job, public AtomicCounter<NopeBase, NopeDeleter> {
     if (!this->SubEqual(1)) {
       return nullptr;
     }
+    auto& promise = static_cast<BaseCore&>(*next);
     if constexpr (Sticky) {
-      _promise->_executor->Submit(*_promise);
+      promise._executor->Submit(promise);
       return nullptr;
     } else {
-      caller.TransferExecutorTo<Shared>(*_promise);
-      return _promise;
+      caller.TransferExecutorTo<Shared>(promise);
+      return &promise;
     }
   }
-
- protected:
-  BaseCore* _promise = nullptr;
 
  private:
   static void* OnResult(Job* self, Job* from) {
@@ -162,7 +160,7 @@ class MultiAwaitAwaiter final : public Event {
 
   template <typename Promise>
   YACLIB_INLINE bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-    this->_promise = &handle.promise();
+    this->next = &handle.promise();
     return !this->SubEqual(1);
   }
 

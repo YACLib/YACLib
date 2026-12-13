@@ -129,8 +129,9 @@ struct CoreSignature {
 };
 
 template <typename Strategy, typename Core>
-struct SingleCombinator {
-  SingleCombinator(std::size_t count, typename Strategy::PromiseType p) : st{count, std::move(p)} {
+struct SingleCombinator : Job {
+  SingleCombinator(std::size_t count, typename Strategy::PromiseType p)
+    : Job{&OnResult, &detail::Unreachable}, st{count, std::move(p)} {
   }
 
   // Static case Set
@@ -151,7 +152,7 @@ struct SingleCombinator {
         st.Register(i, core);
       }
 
-      if (!core.SetCallback(_callback)) {
+      if (!core.SetCallback(*this)) {
         Consume(st, core, i);
         Release(*this);
       }
@@ -163,18 +164,23 @@ struct SingleCombinator {
   Strategy st;
 
  private:
+  static void* OnResult(Job* self, Job* from) {
+    auto& combinator = static_cast<SingleCombinator&>(*self);
+    Consume<0>(combinator.st, static_cast<Core&>(*from));
+    Release(combinator);
+    return nullptr;
+  }
+
   void SetCore(Core& core, std::size_t i) {
     if constexpr (Strategy::kCorePolicy == CorePolicy::Owned) {
       st.Register(i, core);
     }
 
-    if (!core.SetCallback(_callback)) {
+    if (!core.SetCallback(*this)) {
       Consume<0>(st, core);
       Release(*this);
     }
   }
-
-  CombinatorCallback<SingleCombinator, Core, 0> _callback{this};
 };
 
 template <typename Strategy, typename... Cores>
