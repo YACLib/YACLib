@@ -340,6 +340,38 @@ TYPED_TEST(AsyncSuite, AwaitSingleNoSuspend) {
   EXPECT_EQ(2, counter);
 }
 
+template <typename Awaiter>
+struct SuspendAfterReady {
+  bool await_ready() const noexcept {
+    return false;
+  }
+
+  template <typename Promise>
+  bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
+    return awaiter.await_suspend(handle);
+  }
+
+  void await_resume() const noexcept {
+  }
+
+  Awaiter& awaiter;
+};
+
+template <typename Awaiter>
+SuspendAfterReady(Awaiter&) -> SuspendAfterReady<Awaiter>;
+
+TYPED_TEST(AsyncSuite, AwaitSetBetweenReadyAndSuspend) {
+  auto coro = [&]() -> typename TestFixture::template AsyncT<int> {
+    auto [future, promise] = yaclib::MakeContract<int>();
+    auto awaiter = operator co_await(std::move(future));
+    EXPECT_FALSE(awaiter.await_ready());
+    std::move(promise).Set(1);
+    co_await SuspendAfterReady{awaiter};
+    co_return awaiter.await_resume();
+  };
+  EXPECT_EQ(coro().Get().Ok(), 1);
+}
+
 TYPED_TEST(AsyncSuite, CheckCallback) {
   int counter = 0;
 

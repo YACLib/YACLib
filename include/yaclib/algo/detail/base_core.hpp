@@ -15,8 +15,6 @@ class BaseCore : public Job {
   friend struct SharedHandle;
 
  public:
-  using DestroyFn = void (*)(BaseCore* self) noexcept;
-
   enum State : std::uintptr_t {
     kEmpty = std::uintptr_t{0},
     kResult = std::numeric_limits<std::uintptr_t>::max(),
@@ -27,32 +25,25 @@ class BaseCore : public Job {
   }
 
   void DecRef() noexcept {
-    _destroy(this);
+    YACLIB_ASSERT(Ready());
+    destroy(this);
   }
 
   template <typename Self>
-  static void Free(BaseCore* self) noexcept {
+  static void Free(Job* self) noexcept {
     delete static_cast<Self*>(self);
   }
 
-  static void* Unreachable(Job* /*self*/, Job* /*from*/) {
-    YACLIB_PURE_VIRTUAL();
-    return nullptr;
-  }
-
   template <bool Shared>
-  void TransferExecutorTo(BaseCore& callback) noexcept {
-    if (!callback._executor) {
-      YACLIB_ASSERT(_executor != nullptr);
-      callback._executor = move_if<!Shared>(_executor);
-    }
+  void TransferExecutorTo(BaseCore& to) noexcept {
+    YACLIB_ASSERT(_executor != nullptr);
+    to._executor = move_if<!Shared>(_executor);
   }
 
   IExecutorPtr _executor{NoRefTag{}, &MakeInline()};
 
  protected:
-  BaseCore(State state, ResumeFn resume, DestroyFn destroy) noexcept
-    : Job{resume}, _destroy{destroy}, _callback{state} {
+  BaseCore(State state, ResumeFn resume, DestroyFn destroy) noexcept : Job{resume, destroy}, _callback{state} {
   }
 
   void StoreCallbackImpl(Job& waiter) noexcept {
@@ -67,9 +58,6 @@ class BaseCore : public Job {
 
   [[nodiscard]] Job* SetResultImpl() noexcept;
 
-  void SetSharedResultImpl() noexcept;
-
-  DestroyFn _destroy;
   yaclib_std::atomic_uintptr_t _callback;
 };
 

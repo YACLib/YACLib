@@ -25,22 +25,25 @@ class PromiseCore : public std::conditional_t<Shared, SharedCore<V, T>, UniqueCo
  public:
   using Base = std::conditional_t<Shared, SharedCore<V, T>, UniqueCore<V, T>>;
 
-  explicit PromiseCore(Func&& f) : Base{&OnRun, &Base::template Free<PromiseCore>}, F{std::forward<Func>(f)} {
+  explicit PromiseCore(Func&& f) : Base{&OnRun, &OnDrop}, F{std::forward<Func>(f)} {
   }
 
  private:
+  static void OnDrop(Job* self) noexcept {
+    auto& core = static_cast<PromiseCore&>(*self);
+    core.destroy = &BaseCore::Free<PromiseCore>;
+    core.Destroy();
+    core.Store(StopTag{});
+    if constexpr (Shared) {
+      core.SetResult();
+    } else if (auto* waiter = core.SetResult()) {
+      Wake(waiter, self);
+    }
+  }
+
   static void* OnRun(Job* self, Job* /*from*/) {
     auto& core = static_cast<PromiseCore&>(*self);
-    if (core.Dropped()) {
-      core.Destroy();
-      core.Store(StopTag{});
-      if constexpr (Shared) {
-        core.SetResult();
-      } else if (auto* waiter = core.SetResult()) {
-        YACLIB_WAKE(waiter, self);
-      }
-      return nullptr;
-    }
+    core.destroy = &BaseCore::Free<PromiseCore>;
     PromiseT promise{CorePtrT{NoRefTag{}, &core}};
     try {
       // We need to move func with capture on stack, because promise can be Set before func return

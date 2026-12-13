@@ -14,23 +14,21 @@ class SharedCore : public ResultCore<V, T> {
  public:
   using Result = typename ResultCore<V, T>::Result;
 
-  SharedCore(Job::ResumeFn resume, BaseCore::DestroyFn destroy, std::size_t refs = kSharedRefWithFuture) noexcept
+  SharedCore(Job::ResumeFn resume, Job::DestroyFn destroy, std::size_t refs = kSharedRefWithFuture) noexcept
     : ResultCore<V, T>{resume, destroy}, _refs{refs} {
   }
 
-  explicit SharedCore(std::size_t refs) noexcept : SharedCore{&BaseCore::Unreachable, &Free<SharedCore>, refs} {
-  }
-
-  template <typename Self>
-  static void Free(BaseCore* self) noexcept {
-    auto* core = static_cast<Self*>(self);
-    if (core->Unref()) {
-      delete core;
-    }
+  explicit SharedCore(std::size_t refs) noexcept : SharedCore{&Unreachable, &BaseCore::Free<SharedCore>, refs} {
   }
 
   void IncRef() noexcept {
     _refs.fetch_add(1, std::memory_order_relaxed);
+  }
+
+  void DecRef() noexcept {
+    if (Unref()) {
+      BaseCore::DecRef();
+    }
   }
 
   [[nodiscard]] std::size_t GetRef() const noexcept {
@@ -74,7 +72,20 @@ class SharedCore : public ResultCore<V, T> {
   }
 
   void SetResult() noexcept {
-    BaseCore::SetSharedResultImpl();
+    if (auto* head = BaseCore::SetResultImpl()) {
+      while (auto* next = static_cast<Job*>(head->next)) {
+        Wake(head, this);
+        head = next;
+      }
+      DecRef();
+      // If the refcount here is 2, the callback is the last one for
+      // this core (no Shared futures left), so the value may be moved
+      Wake(head, this);
+    } else {
+      DecRef();
+    }
+    DecRef();
+    DecRef();
   }
 
  private:

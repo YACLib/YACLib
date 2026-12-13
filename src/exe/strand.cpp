@@ -6,7 +6,7 @@
 
 namespace yaclib {
 
-Strand::Strand(IExecutorPtr e) noexcept : Job{&OnRun}, _executor{std::move(e)} {
+Strand::Strand(IExecutorPtr e) noexcept : Job{&OnRun, &OnDrop}, _executor{std::move(e)} {
 }
 
 Strand::~Strand() noexcept {
@@ -33,13 +33,12 @@ void Strand::Submit(Job& job) noexcept {
 }
 
 void* Strand::OnRun(Job* self, Job* /*from*/) {
-  auto& strand = static_cast<Strand&>(*self);
-  if (strand.Dropped()) {
-    strand.DropJobs();
-  } else {
-    strand.RunJobs();
-  }
+  static_cast<Strand&>(*self).RunJobs();
   return nullptr;
+}
+
+void Strand::OnDrop(Job* self) noexcept {
+  static_cast<Strand&>(*self).DropJobs();
 }
 
 void Strand::RunJobs() noexcept {

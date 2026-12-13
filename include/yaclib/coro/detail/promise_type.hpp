@@ -20,7 +20,7 @@ YACLIB_INLINE yaclib_std::coroutine_handle<> Transfer(void* coroutine) noexcept 
 #endif
 
 YACLIB_INLINE yaclib_std::coroutine_handle<> HandleOf(BaseCore& promise) noexcept {
-  return yaclib_std::coroutine_handle<>::from_address(Step(&promise, nullptr));
+  return yaclib_std::coroutine_handle<>::from_address(Run(&promise, nullptr));
 }
 
 template <typename V, typename T, bool Lazy, bool Shared>
@@ -49,7 +49,7 @@ class PromiseType final : public std::conditional_t<Shared, SharedCore<V, T>, Un
     }
   };
 
-  PromiseType() noexcept : Base{&OnRun, &Destroy} {
+  PromiseType() noexcept : Base{&OnRun, &OnDrop} {
   }  // get_return_object is gonna be invoked right after ctor
 
   auto get_return_object() noexcept {
@@ -88,41 +88,33 @@ class PromiseType final : public std::conditional_t<Shared, SharedCore<V, T>, Un
   }
 
  private:
-  static void* OnRun(Job* self, Job* from) {
-    if (self->Dropped()) {
-      return OnDrop(self, from);
-    }
+  static void* OnRun(Job* self, Job* /*from*/) {
     return Handle::from_promise(static_cast<PromiseType&>(*self)).address();
   }
 
-  YACLIB_NOINLINE static void* OnDrop(Job* self, Job* /*from*/) {
+  static void OnFree(Job* self) noexcept {
+    Handle::from_promise(static_cast<PromiseType&>(*self)).destroy();
+  }
+
+  static void OnDrop(Job* self) noexcept {
     auto& promise = static_cast<PromiseType&>(*self);
+    promise.destroy = &OnFree;
     promise.Store(StopTag{});
     if constexpr (Shared) {
       promise.SetResult();
     } else if (auto* next = promise.SetResult()) {
-      YACLIB_WAKE(next, self);
+      Wake(next, self);
     }
-    return nullptr;
-  }
-
-  static void Destroy(BaseCore* self) noexcept {
-    auto& promise = static_cast<PromiseType&>(*self);
-    if constexpr (Shared) {
-      if (!promise.Unref()) {
-        return;
-      }
-    }
-    Handle::from_promise(promise).destroy();
   }
 
   [[nodiscard]] void* Complete() noexcept {
+    this->destroy = &OnFree;
     if constexpr (Shared) {
       this->SetResult();
       return nullptr;
     } else {
       auto* next = this->SetResult();
-      return next != nullptr ? Step(next, this) : nullptr;
+      return next != nullptr ? Run(next, this) : nullptr;
     }
   }
 };

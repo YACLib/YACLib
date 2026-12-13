@@ -21,10 +21,6 @@ class Helper final : public Counter<ObjectT, DefaultDeleter> {
   void DecRef() noexcept final {
     this->Sub(1);
   }
-
-  std::size_t GetRef() noexcept final {
-    return this->Get(std::memory_order_acquire);
-  }
 };
 
 }  // namespace detail

@@ -37,6 +37,7 @@ template <typename V, typename T>
 class OwnedInput<detail::ResultCore<V, T>> {
   using Result = typename T::template Result<V>;
   using RetireFn = Result (*)(detail::ResultCore<V, T>&);
+  using ReleaseFn = void (*)(detail::ResultCore<V, T>&) noexcept;
 
  public:
   template <typename Core>
@@ -45,6 +46,9 @@ class OwnedInput<detail::ResultCore<V, T>> {
     _retire = [](detail::ResultCore<V, T>& input) -> Result {
       return static_cast<Core&>(input).Retire();
     };
+    _release = [](detail::ResultCore<V, T>& input) noexcept {
+      static_cast<Core&>(input).DecRef();
+    };
   }
 
   [[nodiscard]] Result Retire() {
@@ -52,12 +56,13 @@ class OwnedInput<detail::ResultCore<V, T>> {
   }
 
   void DecRef() noexcept {
-    _core->DecRef();
+    _release(*_core);
   }
 
  private:
   detail::ResultCore<V, T>* _core = nullptr;
   RetireFn _retire = nullptr;
+  ReleaseFn _release = nullptr;
 };
 
 template <FailPolicy F, typename OutputValue, typename Trait, typename InputCore>

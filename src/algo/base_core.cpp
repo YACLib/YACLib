@@ -39,24 +39,4 @@ template bool BaseCore::SetCallbackImpl<true>(Job&) noexcept;
   return reinterpret_cast<Job*>(expected);
 }
 
-void BaseCore::SetSharedResultImpl() noexcept {
-  const auto expected = _callback.exchange(kResult, std::memory_order_acq_rel);
-  YACLIB_ASSERT(expected != kResult);
-  auto* head = reinterpret_cast<Job*>(expected);
-  if (head) {
-    while (auto* next = static_cast<Job*>(head->next)) {
-      Wake(head, this);
-      head = next;
-    }
-    DecRef();
-    // If the refcount here is 2, the callback is the last one for
-    // this core (no Shared futures left), so the value may be moved
-    Wake(head, this);
-  } else {
-    DecRef();
-  }
-  DecRef();
-  DecRef();
-}
-
 }  // namespace yaclib::detail

@@ -8,7 +8,7 @@ void* DropCaller(Job* /*self*/, Job* from) {
   return nullptr;
 }
 
-Job sDropCore{&DropCaller};
+Job sDropCore{&DropCaller, &Unreachable};
 
 }  // namespace
 

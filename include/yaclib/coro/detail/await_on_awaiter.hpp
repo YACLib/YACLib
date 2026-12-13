@@ -24,7 +24,7 @@ class AwaitOnEvent : public Job, public AwaitOnCounterT<Single> {
     return *this;
   }
 
-  explicit AwaitOnEvent(std::size_t n) noexcept : Job{&OnResult}, AwaitOnCounterT<Single>{n} {
+  explicit AwaitOnEvent(std::size_t n) noexcept : Job{&OnResult, &Unreachable}, AwaitOnCounterT<Single>{n} {
   }
 
   template <bool Shared>

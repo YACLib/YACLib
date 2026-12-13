@@ -116,7 +116,8 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
   using ResultArg = typename T::template Result<Arg>;
 
   explicit Core(Func&& f)
-    : Base{IsRun(Type) ? &OnRun : &OnResult, &Base::template Free<Core>}, F{std::forward<Func>(f)} {
+    : Base{IsRun(Type) ? &OnRun : &OnResult, IsRun(Type) || IsCall(Type) ? &OnDrop : &BaseCore::Free<Core>},
+      F{std::forward<Func>(f)} {
     this->_caller = nullptr;
   }
 
@@ -126,7 +127,9 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     auto& caller = static_cast<Caller&>(*from);
     YACLIB_ASSERT(core._caller == nullptr);
     core._caller = &caller;
-    caller.template TransferExecutorTo<IsFromShared(Type)>(core);
+    if (!core._executor) {
+      caller.template TransferExecutorTo<IsFromShared(Type)>(core);
+    }
     if constexpr (IsFromShared(Type) && (IsCall(Type) || kAsync != AsyncType::None)) {
       // The callback can outlive all SharedFutures
       // We assume ownership here and release it in Done()
@@ -145,12 +148,19 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
   }
 
   static void* OnRun(Job* self, Job* /*from*/) {
-    auto& core = static_cast<Core&>(*self);
-    auto* next = core.Dropped() ? core.Stop() : core.Start();
+    self->destroy = &BaseCore::Free<Core>;
+    auto* next = static_cast<Core&>(*self).Start();
     if (next != nullptr) {
       YACLIB_WAKE(next, self);
     }
     return nullptr;
+  }
+
+  static void OnDrop(Job* self) noexcept {
+    self->destroy = &BaseCore::Free<Core>;
+    if (auto* next = static_cast<Core&>(*self).CallImpl(T::template MakeResult<Arg>(StopTag{}))) {
+      Wake(next, self);
+    }
   }
 
   static void* OnAsync(Job* self, [[maybe_unused]] Job* from) {
@@ -177,8 +187,13 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     }
   }
 
-  [[nodiscard]] YACLIB_INLINE Job* Stop() noexcept {
-    return CallImpl(T::template MakeResult<Arg>(StopTag{}));
+  template <bool Async>
+  YACLIB_INLINE static void Release(BaseCore& caller) noexcept {
+    if constexpr (Async ? kAsync == AsyncType::Shared : IsFromShared(Type)) {
+      static_cast<SharedCore<std::conditional_t<Async, Ret, Arg>, T>&>(caller).DecRef();
+    } else {
+      caller.DecRef();
+    }
   }
 
   [[nodiscard]] YACLIB_INLINE Job* AsyncDone() noexcept {
@@ -223,7 +238,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     //       - So in the last two cases, we assume ownership of the SharedCore beforehand and release it here
     // If Async, then we always have ownership of the async result of our callback
     if constexpr ((!IsRun(Type) && (IsFromUnique(Type) || IsCall(Type) || kAsync != AsyncType::None)) || Async) {
-      caller->DecRef();
+      Release<Async>(*caller);
     }
     if constexpr (!Async) {
       this->Destroy();
@@ -278,7 +293,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
       // ownership needs to be 'transferred' into *this
       auto* core = async.GetCore().Release();
       if constexpr (!IsRun(Type)) {
-        this->_caller->DecRef();
+        Release<false>(*this->_caller);
       }
       this->_caller = core;
       this->Destroy();
@@ -286,7 +301,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
       if constexpr (is_task_v<decltype(async)>) {
         core->StoreCallback(*this);
         auto& head = *MoveToCaller(core);
-        head._executor = std::move(this->_executor);
+        this->template TransferExecutorTo<false>(head);
         return &head;
       } else if (core->SetCallback(*this)) {
         return nullptr;
@@ -390,7 +405,7 @@ bool TrySetCallback(UniqueCorePtr<V, T>& core, Func&& f) {
     return true;
   }
   callback->Destroy();
-  callback->DecRef();
+  delete callback;
   return false;
 }
 

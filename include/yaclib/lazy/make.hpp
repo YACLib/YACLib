@@ -12,7 +12,7 @@ class ReadyCore : public UniqueCore<V, T> {
   using Result = typename UniqueCore<V, T>::Result;
 
   template <typename... Args>
-  explicit ReadyCore(std::in_place_t, Args&&... args) : UniqueCore<V, T>{&OnRun, &BaseCore::Free<ReadyCore>} {
+  explicit ReadyCore(std::in_place_t, Args&&... args) : UniqueCore<V, T>{&OnRun, &OnDrop} {
     // Body level try is required: in a constructor function try block the handler runs
     // after the base is already destroyed and always rethrows at the end
     try {
@@ -28,16 +28,22 @@ class ReadyCore : public UniqueCore<V, T> {
 
  private:
   static void* OnRun(Job* self, Job* /*from*/) {
-    auto& core = static_cast<ReadyCore&>(*self);
-    if (core.Dropped()) {
-      core._result.~Result();
-      core.Store(StopTag{});
-    }
-    auto* next = core.SetResult();
+    self->destroy = &BaseCore::Free<ReadyCore>;
+    auto* next = static_cast<ReadyCore&>(*self).SetResult();
     if (next != nullptr) {
       YACLIB_WAKE(next, self);
     }
     return nullptr;
+  }
+
+  static void OnDrop(Job* self) noexcept {
+    auto& core = static_cast<ReadyCore&>(*self);
+    core.destroy = &BaseCore::Free<ReadyCore>;
+    core._result.~Result();
+    core.Store(StopTag{});
+    if (auto* next = core.SetResult()) {
+      Wake(next, self);
+    }
   }
 };
 

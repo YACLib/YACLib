@@ -1,3 +1,4 @@
+#include <yaclib/algo/one_shot_event.hpp>
 #include <yaclib/async/contract.hpp>
 #include <yaclib/async/future.hpp>
 #include <yaclib/async/promise.hpp>
@@ -31,9 +32,8 @@ TEST(Job, Call) {
 }
 
 void CheckDrop() {
-  auto [f, p] = yaclib::MakeContract();
-  auto& core = *p.GetCore();
-  core.Job::Drop();
+  yaclib::OneShotEvent::Waiter waiter;
+  waiter.Drop();
 }
 
 TEST(Job, Drop) {

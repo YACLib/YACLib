@@ -21,7 +21,7 @@ YACLIB_INLINE void* Handover(Job* self, Job* waiter) noexcept {
 #endif
 
 YACLIB_INLINE void Wake(Job* waiter, Job* from) noexcept {
-  Continue(Step(waiter, from));
+  Continue(Run(waiter, from));
 }
 
 }  // namespace yaclib::detail

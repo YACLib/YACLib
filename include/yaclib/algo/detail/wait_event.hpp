@@ -8,7 +8,7 @@ namespace yaclib::detail {
 
 template <typename Derived>
 struct CallCallback : Job {
-  CallCallback() noexcept : Job{&OnResult} {
+  CallCallback() noexcept : Job{&OnResult, &Unreachable} {
   }
 
   Job& GetCall() noexcept {
@@ -30,7 +30,7 @@ struct CallCallback : Job {
 
 template <typename Derived>
 struct DropCallback : Job {
-  DropCallback() noexcept : Job{&OnResult} {
+  DropCallback() noexcept : Job{&OnResult, &Unreachable} {
   }
 
   Job& GetDrop() noexcept {

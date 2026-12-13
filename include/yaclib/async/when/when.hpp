@@ -96,7 +96,7 @@ YACLIB_INLINE void Release(Combinator& combinator) noexcept {
 
 template <typename Combinator, typename Core, std::size_t Index>
 struct CombinatorCallback final : Job {
-  CombinatorCallback(Combinator* self = nullptr) noexcept : Job{&OnResult}, _self{self} {
+  CombinatorCallback(Combinator* self = nullptr) noexcept : Job{&OnResult, &detail::Unreachable}, _self{self} {
   }
 
  private:

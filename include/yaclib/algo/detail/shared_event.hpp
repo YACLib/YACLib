@@ -14,7 +14,7 @@ namespace yaclib::detail {
 // This callback just dispatches to the Event
 template <typename Event>
 struct EventHelperCallback final : Job {
-  EventHelperCallback(Event* event = nullptr) noexcept : Job{&OnResult}, event{event} {
+  EventHelperCallback(Event* event = nullptr) noexcept : Job{&OnResult, &Unreachable}, event{event} {
   }
 
   Event* event;

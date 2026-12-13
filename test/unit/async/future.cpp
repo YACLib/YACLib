@@ -862,6 +862,18 @@ TYPED_TEST(AsyncSuite, InvokePromiseDrop) {
   EXPECT_THROW(std::ignore = std::move(f).Get().Ok(), yaclib::StopException);
 }
 
+TYPED_TEST(AsyncSuite, InvokePromiseDropThen) {
+  bool called = false;
+  auto f = INVOKE_V(int, yaclib::MakeInline(yaclib::StopTag{}), [](PROMISE_T(int) && p) {
+             std::move(p).Set(1);
+           }).Then([&](yaclib::Result<int> r) {
+    called = true;
+    return std::move(r).Ok();
+  });
+  EXPECT_THROW(std::ignore = std::move(f).Get().Ok(), yaclib::StopException);
+  EXPECT_TRUE(called);
+}
+
 TYPED_TEST(AsyncSuite, InvokePromiseSetAfterCall) {
   yaclib::FairThreadPool tp{1};
   auto f = INVOKE_V(int, tp, [&](PROMISE_T(int) && p) {

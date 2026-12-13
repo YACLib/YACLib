@@ -22,6 +22,8 @@ class Strand : private Job, public IExecutor {
  private:
   static void* OnRun(Job* self, Job* from);
 
+  static void OnDrop(Job* self) noexcept;
+
   void RunJobs() noexcept;
 
   void DropJobs() noexcept;

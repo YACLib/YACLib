@@ -13,13 +13,12 @@ class UniqueCore : public ResultCore<V, T> {
 
   using ResultCore<V, T>::ResultCore;
 
-  UniqueCore() noexcept : ResultCore<V, T>{&BaseCore::Unreachable, &BaseCore::Free<UniqueCore>} {
+  UniqueCore() noexcept : ResultCore<V, T>{&Unreachable, &BaseCore::Free<UniqueCore>} {
   }
 
   template <typename... Args>
   explicit UniqueCore(std::in_place_t, Args&&... args)
-    : ResultCore<V, T>{&BaseCore::Unreachable, &BaseCore::Free<UniqueCore>, std::in_place,
-                       std::forward<Args>(args)...} {
+    : ResultCore<V, T>{&Unreachable, &BaseCore::Free<UniqueCore>, std::in_place, std::forward<Args>(args)...} {
   }
 
   Result Retire() {

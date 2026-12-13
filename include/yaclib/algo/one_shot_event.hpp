@@ -73,7 +73,7 @@ class OneShotEvent {
   };
 
   struct ExtendedAwaiter : Job, BaseAwaiter {
-    explicit ExtendedAwaiter(OneShotEvent& event) noexcept : Job{&OnSet}, BaseAwaiter{event} {
+    explicit ExtendedAwaiter(OneShotEvent& event) noexcept : Job{&OnSet, &detail::Unreachable}, BaseAwaiter{event} {
     }
 
    protected:
@@ -212,7 +212,7 @@ class OneShotEvent {
    * // code like OneShotEvent::Wait() but with our own _waiter
    */
   struct Waiter : Job, detail::DefaultEvent {
-    Waiter() noexcept : Job{&OnSet} {
+    Waiter() noexcept : Job{&OnSet, &detail::Unreachable} {
     }
 
    private:
@@ -226,7 +226,7 @@ class OneShotEvent {
    * Public only because Waiter is public
    */
   struct TimedWaiter : Job, detail::MutexEvent {
-    TimedWaiter() noexcept : Job{&OnSet} {
+    TimedWaiter() noexcept : Job{&OnSet, &detail::Unreachable} {
     }
 
     void DecRef() noexcept {
