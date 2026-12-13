@@ -14,11 +14,22 @@ class SharedCore : public ResultCore<V, T> {
  public:
   using Result = typename ResultCore<V, T>::Result;
 
+  template <Job::DestroyFn Delete>
+  static void Release(Job* self) noexcept {
+    if (static_cast<SharedCore&>(*self).Unref()) {
+      Delete(self);
+    }
+  }
+
+  template <Job::DestroyFn Delete>
+  static constexpr Job::DestroyFn kRelease = &Release<Delete>;
+
   SharedCore(Job::ResumeFn resume, Job::DestroyFn destroy, std::size_t refs = kSharedRefWithFuture) noexcept
     : ResultCore<V, T>{resume, destroy}, _refs{refs} {
   }
 
-  explicit SharedCore(std::size_t refs) noexcept : SharedCore{&Unreachable, &BaseCore::Free<SharedCore>, refs} {
+  explicit SharedCore(std::size_t refs) noexcept
+    : SharedCore{&Unreachable, kRelease<&BaseCore::Free<SharedCore>>, refs} {
   }
 
   void IncRef() noexcept {
@@ -26,9 +37,13 @@ class SharedCore : public ResultCore<V, T> {
   }
 
   void DecRef() noexcept {
-    if (Unref()) {
-      BaseCore::DecRef();
-    }
+    auto refs = _refs.load(std::memory_order_acquire);
+    do {
+      if (refs == 1) {
+        BaseCore::DecRef();
+        return;
+      }
+    } while (!_refs.compare_exchange_weak(refs, refs - 1, std::memory_order_release, std::memory_order_acquire));
   }
 
   [[nodiscard]] std::size_t GetRef() const noexcept {
@@ -71,21 +86,22 @@ class SharedCore : public ResultCore<V, T> {
     return SetCallback(waiter) ? nullptr : &waiter;
   }
 
-  void SetResult() noexcept {
+  Job* SetResult() noexcept {
     if (auto* head = BaseCore::SetResultImpl()) {
       while (auto* next = static_cast<Job*>(head->next)) {
         Wake(head, this);
         head = next;
       }
-      DecRef();
+      _refs.fetch_sub(1, std::memory_order_release);
       // If the refcount here is 2, the callback is the last one for
       // this core (no Shared futures left), so the value may be moved
       Wake(head, this);
+      _refs.fetch_sub(1, std::memory_order_release);
     } else {
-      DecRef();
+      _refs.fetch_sub(2, std::memory_order_release);
     }
     DecRef();
-    DecRef();
+    return nullptr;
   }
 
  private:

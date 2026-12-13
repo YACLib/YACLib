@@ -34,6 +34,9 @@ class BaseCore : public Job {
     delete static_cast<Self*>(self);
   }
 
+  template <DestroyFn Delete>
+  static constexpr DestroyFn kRelease = Delete;
+
   template <bool Shared>
   void TransferExecutorTo(BaseCore& to) noexcept {
     YACLIB_ASSERT(_executor != nullptr);

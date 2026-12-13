@@ -22,9 +22,7 @@ void* TakeResult(Job* self, Job* from) {
     // No shared futures exist and the last callback in the list, the value may be moved
     core.Store(std::move(caller.Get()));
   }
-  if constexpr (std::is_same_v<Core, SharedCore<typename Core::Value, typename Core::Trait>>) {
-    core.SetResult();
-  } else if (auto* next = core.SetResult()) {
+  if (auto* next = core.SetResult()) {
     YACLIB_WAKE(next, self);
   }
   return nullptr;

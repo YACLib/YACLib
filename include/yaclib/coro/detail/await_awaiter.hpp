@@ -31,11 +31,13 @@ class [[nodiscard]] CoreAwaiter final {
 
   template <typename Promise>
   YACLIB_INLINE auto await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-    _promise = &handle.promise();
+    auto& promise = handle.promise();
+    auto& core = *_core;
+    _promise = &promise;
     if constexpr (Lazy) {
-      UniqueHandle{*_core}.StoreCallback(*_promise);
-      auto& head = *MoveToCaller(&*_core);
-      _promise->template TransferExecutorTo<false>(head);
+      UniqueHandle{core}.StoreCallback(promise);
+      auto& head = *MoveToCaller(&core);
+      promise.template TransferExecutorTo<false>(head);
       auto* next = Run(&head, nullptr);
 #if YACLIB_SYMMETRIC_TRANSFER != 0
       return Transfer(next);
@@ -43,7 +45,7 @@ class [[nodiscard]] CoreAwaiter final {
       Continue(next);
 #endif
     } else {
-      if (std::conditional_t<Shared, SharedHandle, UniqueHandle>{*_core}.SetCallback(*_promise)) {
+      if (std::conditional_t<Shared, SharedHandle, UniqueHandle>{core}.SetCallback(promise)) {
         return true;
       }
       _promise = nullptr;

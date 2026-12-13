@@ -27,7 +27,7 @@ class NoResultCore : public BaseCore {
     return BaseCore::SetResultImpl();
   }
 
-  BaseCore* _caller = nullptr;
+  BaseCore* _caller;
 };
 
 enum class CoreType : unsigned char {
@@ -116,12 +116,14 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
   using ResultArg = typename T::template Result<Arg>;
 
   explicit Core(Func&& f)
-    : Base{IsRun(Type) ? &OnRun : &OnResult, IsRun(Type) || IsCall(Type) ? &OnDrop : &BaseCore::Free<Core>},
+    : Base{IsRun(Type) ? &OnRun : &OnResult, IsRun(Type) || IsCall(Type) ? &OnDrop : kRelease},
       F{std::forward<Func>(f)} {
     this->_caller = nullptr;
   }
 
  private:
+  static constexpr Job::DestroyFn kRelease = Base::template kRelease<&BaseCore::Free<Core>>;
+
   static void* OnResult(Job* self, Job* from) {
     auto& core = static_cast<Core&>(*self);
     auto& caller = static_cast<Caller&>(*from);
@@ -148,7 +150,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
   }
 
   static void* OnRun(Job* self, Job* /*from*/) {
-    self->destroy = &BaseCore::Free<Core>;
+    self->destroy = kRelease;
     auto* next = static_cast<Core&>(*self).Start();
     if (next != nullptr) {
       YACLIB_WAKE(next, self);
@@ -157,7 +159,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
   }
 
   static void OnDrop(Job* self) noexcept {
-    self->destroy = &BaseCore::Free<Core>;
+    self->destroy = kRelease;
     if (auto* next = static_cast<Core&>(*self).CallImpl(T::template MakeResult<Arg>(StopTag{}))) {
       Wake(next, self);
     }
@@ -184,15 +186,6 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     } else {
       auto& caller = static_cast<Caller&>(*this->_caller);
       return CallImpl(caller.template MoveOrConst<IsFromUnique(Type)>());
-    }
-  }
-
-  template <bool Async>
-  YACLIB_INLINE static void Release(BaseCore& caller) noexcept {
-    if constexpr (Async ? kAsync == AsyncType::Shared : IsFromShared(Type)) {
-      static_cast<SharedCore<std::conditional_t<Async, Ret, Arg>, T>&>(caller).DecRef();
-    } else {
-      caller.DecRef();
     }
   }
 
@@ -238,17 +231,12 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     //       - So in the last two cases, we assume ownership of the SharedCore beforehand and release it here
     // If Async, then we always have ownership of the async result of our callback
     if constexpr ((!IsRun(Type) && (IsFromUnique(Type) || IsCall(Type) || kAsync != AsyncType::None)) || Async) {
-      Release<Async>(*caller);
+      caller->DecRef();
     }
     if constexpr (!Async) {
       this->Destroy();
     }
-    if constexpr (IsToShared(Type)) {
-      this->SetResult();
-      return nullptr;
-    } else {
-      return this->SetResult();
-    }
+    return this->SetResult();
   }
 
   template <typename R>
@@ -293,7 +281,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
       // ownership needs to be 'transferred' into *this
       auto* core = async.GetCore().Release();
       if constexpr (!IsRun(Type)) {
-        Release<false>(*this->_caller);
+        this->_caller->DecRef();
       }
       this->_caller = core;
       this->Destroy();

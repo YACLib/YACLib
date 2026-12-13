@@ -28,7 +28,7 @@ struct JobHeader {
  * Callable that can be executed in an IExecutor \see IExecutor
  *
  * resume runs it and returns the coroutine to continue with, or nullptr;
- * destroy is called when its holder won't run it: an executor drops it, an owner frees it
+ * destroy is called when its holder won't run it: an executor drops it, an owner releases it
  */
 class Job : public detail::JobHeader, public detail::Node {
  public:

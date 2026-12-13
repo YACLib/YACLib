@@ -39,7 +39,7 @@ class SharedPromise final {
 
   ~SharedPromise() {
     if (Valid()) {
-      std::move(*this).Set(StopTag{});
+      SetStop();
     }
   }
 
@@ -54,6 +54,10 @@ class SharedPromise final {
   }
 
  private:
+  YACLIB_NOINLINE void SetStop() noexcept {
+    std::move(*this).Set(StopTag{});
+  }
+
   detail::SharedCorePtr<V, T> _core;
 };
 

@@ -2,8 +2,6 @@
 
 #include <yaclib/algo/detail/result_core.hpp>
 
-#include <type_traits>
-
 namespace yaclib::detail {
 
 template <typename V, typename T>
@@ -22,14 +20,9 @@ class UniqueCore : public ResultCore<V, T> {
   }
 
   Result Retire() {
-    if constexpr (std::is_move_constructible_v<wrap_void_t<V>>) {
-      auto result = std::move(this->Get());
-      this->DecRef();
-      return result;
-    } else {
-      YACLIB_PURE_VIRTUAL();
-      return {};
-    }
+    auto result = std::move(this->Get());
+    this->DecRef();
+    return result;
   }
 
   void StoreCallback(Job& waiter) noexcept {

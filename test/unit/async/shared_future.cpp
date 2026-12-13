@@ -662,5 +662,15 @@ TEST(SharedFuture, DroppedCallbackReleasesCore) {
   EXPECT_EQ(sf.Get().Value(), kSetInt);
 }
 
+TEST(SharedFuture, BaseReleaseKeepsOtherReferences) {
+  auto [sf, sp] = yaclib::MakeSharedContract<int>();
+  std::move(sp).Set(kSetInt);
+  auto copy = sf;
+  auto* core = sf.GetCore().Release();
+  static_cast<yaclib::detail::BaseCore&>(*core).DecRef();
+  EXPECT_EQ(copy.GetCore()->GetRef(), 1);
+  EXPECT_EQ(copy.Get().Value(), kSetInt);
+}
+
 }  // namespace
 }  // namespace test

@@ -29,21 +29,21 @@ class PromiseCore : public std::conditional_t<Shared, SharedCore<V, T>, UniqueCo
   }
 
  private:
+  static constexpr Job::DestroyFn kRelease = Base::template kRelease<&BaseCore::Free<PromiseCore>>;
+
   static void OnDrop(Job* self) noexcept {
     auto& core = static_cast<PromiseCore&>(*self);
-    core.destroy = &BaseCore::Free<PromiseCore>;
+    core.destroy = kRelease;
     core.Destroy();
     core.Store(StopTag{});
-    if constexpr (Shared) {
-      core.SetResult();
-    } else if (auto* waiter = core.SetResult()) {
+    if (auto* waiter = core.SetResult()) {
       Wake(waiter, self);
     }
   }
 
   static void* OnRun(Job* self, Job* /*from*/) {
     auto& core = static_cast<PromiseCore&>(*self);
-    core.destroy = &BaseCore::Free<PromiseCore>;
+    core.destroy = kRelease;
     PromiseT promise{CorePtrT{NoRefTag{}, &core}};
     try {
       // We need to move func with capture on stack, because promise can be Set before func return

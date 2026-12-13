@@ -96,26 +96,21 @@ class PromiseType final : public std::conditional_t<Shared, SharedCore<V, T>, Un
     Handle::from_promise(static_cast<PromiseType&>(*self)).destroy();
   }
 
+  static constexpr Job::DestroyFn kRelease = Base::template kRelease<&OnFree>;
+
   static void OnDrop(Job* self) noexcept {
     auto& promise = static_cast<PromiseType&>(*self);
-    promise.destroy = &OnFree;
+    promise.destroy = kRelease;
     promise.Store(StopTag{});
-    if constexpr (Shared) {
-      promise.SetResult();
-    } else if (auto* next = promise.SetResult()) {
+    if (auto* next = promise.SetResult()) {
       Wake(next, self);
     }
   }
 
   [[nodiscard]] void* Complete() noexcept {
-    this->destroy = &OnFree;
-    if constexpr (Shared) {
-      this->SetResult();
-      return nullptr;
-    } else {
-      auto* next = this->SetResult();
-      return next != nullptr ? Run(next, this) : nullptr;
-    }
+    this->destroy = kRelease;
+    auto* next = this->SetResult();
+    return next != nullptr ? Run(next, this) : nullptr;
   }
 };
 
