@@ -25,7 +25,6 @@ class BaseCore : public Job {
   }
 
   void DecRef() noexcept {
-    YACLIB_ASSERT(Ready());
     destroy(this);
   }
 
