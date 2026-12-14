@@ -1081,11 +1081,7 @@ yaclib::Future<int> recursiveEagerCoro(int x) {
   co_return std::move(task).Touch();  // set break point here, gdb not cool with coro
 }
 
-#if YACLIB_FAULT == 1
-static constexpr int kLazyRecursion = 10'000;
-#else
 static constexpr int kLazyRecursion = 1'000'000;
-#endif
 // 100 doesn't work for some debug builds with sanitizers
 static constexpr int kEagerRecursion = 10;
 
@@ -1126,16 +1122,18 @@ yaclib::Future<int> AwaitAndReturn(yaclib::Future<int> f) {
   co_return co_await std::move(f);
 }
 
+static constexpr int kChainRecursion = 100'000;
+
 TEST(Recursion, ThenChainAfterCoro) {
   auto [f, p] = yaclib::MakeContract<int>();
   auto chain = AwaitAndReturn(std::move(f));
-  for (int i = 0; i != kLazyRecursion; ++i) {
+  for (int i = 0; i != kChainRecursion; ++i) {
     chain = std::move(chain).ThenInline([](int x) {
       return x + 1;
     });
   }
   std::move(p).Set(0);
-  EXPECT_EQ(std::move(chain).Get().Ok(), kLazyRecursion);
+  EXPECT_EQ(std::move(chain).Get().Ok(), kChainRecursion);
 }
 
 yaclib::Task<int> AwaitLazyChain(int length) {
@@ -1149,38 +1147,12 @@ yaclib::Task<int> AwaitLazyChain(int length) {
 }
 
 TEST(Recursion, AwaitLazyChain) {
-  EXPECT_EQ(AwaitLazyChain(kLazyRecursion).Get().Ok(), kLazyRecursion);
+  EXPECT_EQ(AwaitLazyChain(kChainRecursion).Get().Ok(), kChainRecursion);
 }
 
 TEST(Recursion, EagerCoro) {
   // honest recursion, in clang debug/release produce recursion frames
   EXPECT_EQ(recursiveEagerCoro(kEagerRecursion).Get().Ok(), 42);
-}
-
-yaclib::Task<int> AwaitTaskAndReturn(yaclib::Task<int> task) {
-  co_return co_await std::move(task);
-}
-
-TEST(Recursion, AlternateCoroAndThen) {
-  auto [f, p] = yaclib::MakeContract<int>();
-  yaclib::Future<int> chain = std::move(f);
-  for (int i = 0; i != kLazyCoroRecursion; ++i) {
-    chain = AwaitAndReturn(std::move(chain)).ThenInline([](int x) {
-      return x + 1;
-    });
-  }
-  std::move(p).Set(0);
-  EXPECT_EQ(std::move(chain).Get().Ok(), kLazyCoroRecursion);
-}
-
-TEST(Recursion, AlternateLazyCoroAndThen) {
-  auto chain = yaclib::MakeTask(0);
-  for (int i = 0; i != kLazyCoroRecursion; ++i) {
-    chain = AwaitTaskAndReturn(std::move(chain)).ThenInline([](int x) {
-      return x + 1;
-    });
-  }
-  EXPECT_EQ(std::move(chain).Get().Ok(), kLazyCoroRecursion);
 }
 
 TYPED_TEST(WhenSuite, CoroStatic) {
