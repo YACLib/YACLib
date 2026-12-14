@@ -115,9 +115,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
   using Base = ResultCoreT<Type, Ret, T>;
   using ResultArg = typename T::template Result<Arg>;
 
-  explicit Core(Func&& f)
-    : Base{IsRun(Type) ? &OnRun : &OnResult, IsRun(Type) || IsCall(Type) ? &OnDrop : kRelease},
-      F{std::forward<Func>(f)} {
+  explicit Core(Func&& f) : Base{kResume, kDestroy}, F{std::forward<Func>(f)} {
   }
 
  private:
@@ -127,7 +125,11 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     auto& core = static_cast<Core&>(*self);
     auto& caller = static_cast<Caller&>(*from);
     core._caller = &caller;
-    if (!IsCall(Type) || !core._executor) {
+    if constexpr (IsCall(Type)) {
+      if (!core._executor) {
+        caller.template TransferExecutorTo<IsFromShared(Type)>(core);
+      }
+    } else {
       caller.template TransferExecutorTo<IsFromShared(Type)>(core);
     }
     if constexpr (IsFromShared(Type) && (IsCall(Type) || kAsync != AsyncType::None)) {
@@ -173,6 +175,9 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     }
     return nullptr;
   }
+
+  static constexpr Resumable::ResumeFn kResume = IsRun(Type) ? &OnRun : &OnResult;
+  static constexpr Job::DestroyFn kDestroy = IsRun(Type) || IsCall(Type) ? &OnDrop : kRelease;
 
   [[nodiscard]] YACLIB_INLINE Resumable* Start() noexcept {
     if constexpr (IsRun(Type)) {
