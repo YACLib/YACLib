@@ -56,7 +56,7 @@ class BaseCore : public Job {
   template <bool Shared>
   [[nodiscard]] bool SetCallbackImpl(Resumable& waiter) noexcept;
 
-  [[nodiscard]] bool ResetImpl() noexcept;
+  [[nodiscard]] bool ResetImpl(Resumable& waiter) noexcept;
 
   [[nodiscard]] Resumable* SetResultImpl() noexcept;
 
@@ -78,8 +78,8 @@ struct UniqueHandle {
     return core.SetCallbackImpl<false>(waiter);
   }
 
-  bool Reset() noexcept {
-    return core.ResetImpl();
+  bool Reset(Resumable& waiter) noexcept {
+    return core.ResetImpl(waiter);
   }
 
   BaseCore& core;

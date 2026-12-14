@@ -38,27 +38,32 @@ bool WaitRange(Event& event, const Timeout& timeout, Range&& range, std::size_t 
     return true;
   }
 
-  auto token = event.Make();
-  std::size_t reset_count = 0;
-
   // Not available for shared future
   // but this is not always if-constexpred away in case of shared futures
-  if constexpr (!std::is_same_v<Timeout, NoTimeoutTag>) {
-    // If you have problem with TSAN here, check this link: https://github.com/google/sanitizers/issues/1259
-    // TLDR: new pthread function is not supported by thread sanitizer yet.
-    if (event.Wait(token, timeout)) {
-      return true;
+  if constexpr (std::is_same_v<Timeout, NoTimeoutTag>) {
+    auto token = event.Make();
+    event.Wait(token);
+    return true;
+  } else {
+    {
+      auto token = event.Make();
+      // If you have problem with TSAN here, check this link: https://github.com/google/sanitizers/issues/1259
+      // TLDR: new pthread function is not supported by thread sanitizer yet.
+      if (event.Wait(token, timeout)) {
+        return true;
+      }
     }
-    reset_count = range([](UniqueHandle handle) noexcept {
-      return handle.Reset();
+    const auto reset_count = range([&](UniqueHandle handle) noexcept {
+      return handle.Reset(event.GetCall());
     });
-    if (reset_count != 0 && (reset_count == wait_count || event.SubEqual(reset_count))) {
-      return false;
+    if (reset_count != 0) {
+      event.Sub(reset_count);
     }
     // We know we have `wait_count - reset_count` Results, but we must wait until event was not used by cores
+    auto token = event.Make();
+    event.Wait(token);
+    return reset_count == 0;
   }
-  event.Wait(token);
-  return reset_count == 0;
 }
 
 template <typename Event, typename Timeout, typename... Handles>

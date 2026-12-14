@@ -27,10 +27,10 @@ template <bool Shared>
 template bool BaseCore::SetCallbackImpl<false>(Resumable&) noexcept;
 template bool BaseCore::SetCallbackImpl<true>(Resumable&) noexcept;
 
-[[nodiscard]] bool BaseCore::ResetImpl() noexcept {
+[[nodiscard]] bool BaseCore::ResetImpl(Resumable& waiter) noexcept {
   // Resetting a callback is not supported in shared cores
-  auto expected = _callback.load(std::memory_order_relaxed);
-  return expected != kResult && _callback.compare_exchange_strong(expected, kEmpty, std::memory_order_relaxed);
+  auto expected = reinterpret_cast<std::uintptr_t>(&waiter);
+  return _callback.compare_exchange_strong(expected, kEmpty, std::memory_order_relaxed);
 }
 
 [[nodiscard]] Resumable* BaseCore::SetResultImpl() noexcept {

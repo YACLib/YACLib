@@ -89,7 +89,7 @@ TEST(WaitFor, JustWorks) {
 
 namespace {
 
-yaclib::Promise<>* sCompleteAtTimeout = nullptr;
+std::vector<yaclib::Promise<>*> sCompleteAtTimeout;
 
 struct CompleteAtTimeout : yaclib::detail::MutexEvent {
   using MutexEvent::Wait;
@@ -97,7 +97,9 @@ struct CompleteAtTimeout : yaclib::detail::MutexEvent {
   template <typename Rep, typename Period>
   bool Wait(Token& token, const std::chrono::duration<Rep, Period>& /*timeout_duration*/) noexcept {
     token.unlock();
-    std::move(*sCompleteAtTimeout).Set();
+    for (auto* promise : sCompleteAtTimeout) {
+      std::move(*promise).Set();
+    }
     token.lock();
     return false;
   }
@@ -107,10 +109,32 @@ struct CompleteAtTimeout : yaclib::detail::MutexEvent {
 
 TEST(WaitFor, FutureCompletesAtTimeout) {
   auto [f, p] = yaclib::MakeContract<>();
-  sCompleteAtTimeout = &p;
+  sCompleteAtTimeout = {&p};
   EXPECT_TRUE(yaclib::WaitFor<CompleteAtTimeout>(1ms, f));
   EXPECT_TRUE(f.Ready());
-  sCompleteAtTimeout = nullptr;
+  sCompleteAtTimeout.clear();
+}
+
+TEST(WaitFor, FuturesCompleteAtTimeout) {
+  auto [f1, p1] = yaclib::MakeContract<>();
+  auto [f2, p2] = yaclib::MakeContract<>();
+  sCompleteAtTimeout = {&p1, &p2};
+  EXPECT_TRUE(yaclib::WaitFor<CompleteAtTimeout>(1ms, f1, f2));
+  EXPECT_TRUE(f1.Ready());
+  EXPECT_TRUE(f2.Ready());
+  sCompleteAtTimeout.clear();
+}
+
+TEST(WaitFor, OneFutureCompletesAtTimeout) {
+  auto [f1, p1] = yaclib::MakeContract<>();
+  auto [f2, p2] = yaclib::MakeContract<>();
+  sCompleteAtTimeout = {&p1};
+  EXPECT_FALSE(yaclib::WaitFor<CompleteAtTimeout>(1ms, f1, f2));
+  EXPECT_TRUE(f1.Ready());
+  EXPECT_FALSE(f2.Ready());
+  sCompleteAtTimeout.clear();
+  std::move(p2).Set();
+  EXPECT_TRUE(f2.Ready());
 }
 
 TEST(WaitUntil, JustWorks) {
