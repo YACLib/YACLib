@@ -34,7 +34,7 @@ class [[nodiscard]] CoreAwaiter final {
     auto& promise = handle.promise();
     auto& core = *_core;
     if constexpr (Lazy) {
-      _promise = &promise;
+      promise.resume = &Promise::template OnResult<false>;
       UniqueHandle{core}.StoreCallback(promise);
       auto& head = *MoveToCaller(&core);
       promise.template TransferExecutorTo<false>(head);
@@ -55,9 +55,6 @@ class [[nodiscard]] CoreAwaiter final {
   }
 
   YACLIB_INLINE auto await_resume() noexcept(!kResult) {
-    if constexpr (Lazy) {
-      _core->template TransferExecutorTo<false>(*_promise);
-    }
     if constexpr (kResult) {
       using T = typename Core::Trait;
       if constexpr (Shared) {
@@ -70,7 +67,6 @@ class [[nodiscard]] CoreAwaiter final {
 
  private:
   CorePtr _core;
-  YACLIB_NO_UNIQUE_ADDRESS std::conditional_t<Lazy, BaseCore*, Unit> _promise{};
 };
 
 template <typename Handle>
