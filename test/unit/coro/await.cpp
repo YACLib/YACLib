@@ -1153,6 +1153,32 @@ TEST(Recursion, EagerCoro) {
   EXPECT_EQ(recursiveEagerCoro(kEagerRecursion).Get().Ok(), 42);
 }
 
+yaclib::Task<int> AwaitTaskAndReturn(yaclib::Task<int> task) {
+  co_return co_await std::move(task);
+}
+
+TEST(Recursion, AlternateCoroAndThen) {
+  auto [f, p] = yaclib::MakeContract<int>();
+  yaclib::Future<int> chain = std::move(f);
+  for (int i = 0; i != kLazyCoroRecursion; ++i) {
+    chain = AwaitAndReturn(std::move(chain)).ThenInline([](int x) {
+      return x + 1;
+    });
+  }
+  std::move(p).Set(0);
+  EXPECT_EQ(std::move(chain).Get().Ok(), kLazyCoroRecursion);
+}
+
+TEST(Recursion, AlternateLazyCoroAndThen) {
+  auto chain = yaclib::MakeTask(0);
+  for (int i = 0; i != kLazyCoroRecursion; ++i) {
+    chain = AwaitTaskAndReturn(std::move(chain)).ThenInline([](int x) {
+      return x + 1;
+    });
+  }
+  EXPECT_EQ(std::move(chain).Get().Ok(), kLazyCoroRecursion);
+}
+
 TYPED_TEST(WhenSuite, CoroStatic) {
   yaclib::ManualExecutor e;
   auto coro = [&]() -> yaclib::Future<> {
