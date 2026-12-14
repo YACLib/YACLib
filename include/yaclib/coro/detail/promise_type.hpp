@@ -99,6 +99,14 @@ class PromiseType final : public std::conditional_t<Shared, SharedCore<V, T>, Un
     return OnRun(self, from);
   }
 
+  template <typename E>
+  static void* OnSubmit(Job* self, Job* /*from*/) {
+    auto& promise = static_cast<PromiseType&>(*self);
+    promise.resume = &OnRun;
+    static_cast<E&>(*promise._executor).Submit(promise);
+    return nullptr;
+  }
+
  private:
   static void OnFree(Job* self) noexcept {
     Handle::from_promise(static_cast<PromiseType&>(*self)).destroy();

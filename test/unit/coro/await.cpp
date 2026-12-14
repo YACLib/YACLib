@@ -2,6 +2,7 @@
 #include <util/time.hpp>
 #include <util/when_suite.hpp>
 
+#include <yaclib/algo/one_shot_event.hpp>
 #include <yaclib/async/connect.hpp>
 #include <yaclib/async/contract.hpp>
 #include <yaclib/async/make.hpp>
@@ -390,6 +391,63 @@ TYPED_TEST(AsyncSuite, AwaitSetBetweenReadyAndSuspend) {
     co_return awaiter.await_resume();
   };
   EXPECT_EQ(coro().Get().Ok(), 1);
+}
+
+TEST(Future, AwaitStickySetBetweenReadyAndSuspend) {
+  yaclib::ManualExecutor m;
+  auto coro = [&]() -> yaclib::Future<int> {
+    auto [future, promise] = yaclib::MakeContract<int>();
+    auto awaiter = yaclib::AwaitSticky(future);
+    EXPECT_FALSE(awaiter.await_ready());
+    std::move(promise).Set(1);
+    co_await SuspendAfterReady{awaiter};
+    co_await yaclib::On(m);
+    co_return std::move(future).Touch().Ok();
+  };
+  auto result = coro();
+  EXPECT_EQ(m.Drain(), std::size_t{1});
+  EXPECT_EQ(std::move(result).Get().Ok(), 1);
+}
+
+TEST(Future, AwaitOnReadySubmitsOnce) {
+  yaclib::ManualExecutor m;
+  auto coro = [&]() -> yaclib::Future<int> {
+    auto future = yaclib::MakeFuture(1);
+    co_await yaclib::AwaitOn(m, future);
+    co_return std::move(future).Touch().Ok();
+  };
+  auto result = coro();
+  EXPECT_EQ(m.Drain(), std::size_t{1});
+  EXPECT_EQ(std::move(result).Get().Ok(), 1);
+}
+
+TEST(OneShotEvent, AwaitOnSetSubmitsOnce) {
+  yaclib::ManualExecutor m;
+  yaclib::OneShotEvent event;
+  event.Set();
+  auto coro = [&]() -> yaclib::Future<int> {
+    co_await event.AwaitOn(m);
+    co_return 1;
+  };
+  auto result = coro();
+  EXPECT_EQ(m.Drain(), std::size_t{1});
+  EXPECT_EQ(std::move(result).Get().Ok(), 1);
+}
+
+TEST(OneShotEvent, AwaitStickySetBetweenReadyAndSuspend) {
+  yaclib::ManualExecutor m;
+  yaclib::OneShotEvent event;
+  auto coro = [&]() -> yaclib::Future<int> {
+    auto awaiter = event.AwaitSticky();
+    EXPECT_FALSE(awaiter.await_ready());
+    event.Set();
+    co_await SuspendAfterReady{awaiter};
+    co_await yaclib::On(m);
+    co_return 1;
+  };
+  auto result = coro();
+  EXPECT_EQ(m.Drain(), std::size_t{1});
+  EXPECT_EQ(std::move(result).Get().Ok(), 1);
 }
 
 TYPED_TEST(AsyncSuite, CheckCallback) {

@@ -74,32 +74,31 @@ class [[nodiscard]] CoreAwaiter final {
 };
 
 template <typename Handle>
-struct [[nodiscard]] StickyAwaiter final : Job {
-  explicit StickyAwaiter(Handle caller) noexcept : Job{&OnResult, &Unreachable}, _core{&caller.core} {
+class [[nodiscard]] StickyAwaiter final {
+ public:
+  explicit StickyAwaiter(Handle caller) noexcept : _caller{caller} {
   }
 
   YACLIB_INLINE bool await_ready() const noexcept {
-    return _core->Ready();
+    return _caller.core.Ready();
   }
 
   template <typename Promise>
   YACLIB_INLINE bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-    auto caller = Handle{*_core};
-    _core = &handle.promise();
-    return caller.SetCallback(*this);
+    auto& promise = handle.promise();
+    promise.resume = &Promise::template OnSubmit<IExecutor>;
+    if (_caller.SetCallback(promise)) {
+      return true;
+    }
+    promise.resume = &Promise::OnRun;
+    return false;
   }
 
   constexpr void await_resume() const noexcept {
   }
 
  private:
-  static void* OnResult(Job* self, Job* /*from*/) {
-    auto& promise = *static_cast<StickyAwaiter&>(*self)._core;
-    promise._executor->Submit(promise);
-    return nullptr;
-  }
-
-  BaseCore* _core;
+  Handle _caller;
 };
 
 template <bool Sticky>

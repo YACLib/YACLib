@@ -6,17 +6,12 @@
 #include <yaclib/exe/executor.hpp>
 #include <yaclib/lazy/task.hpp>
 #include <yaclib/util/detail/atomic_counter.hpp>
-#include <yaclib/util/detail/unique_counter.hpp>
 #include <yaclib/util/type_traits.hpp>
 
 namespace yaclib::detail {
 
-template <bool Single>
-using AwaitOnCounterT =
-  std::conditional_t<Single, OneCounter<NopeBase, NopeDeleter>, AtomicCounter<NopeBase, NopeDeleter>>;
-
-template <bool Single, typename E>
-class AwaitOnEvent : public Job, public AwaitOnCounterT<Single> {
+template <typename E>
+class AwaitOnEvent : public Job, public AtomicCounter<NopeBase, NopeDeleter> {
  public:
   static constexpr auto kShared = false;
 
@@ -24,18 +19,15 @@ class AwaitOnEvent : public Job, public AwaitOnCounterT<Single> {
     return *this;
   }
 
-  explicit AwaitOnEvent(std::size_t n) noexcept : Job{&OnResult, &Unreachable}, AwaitOnCounterT<Single>{n} {
+  explicit AwaitOnEvent(std::size_t n) noexcept
+    : Job{&OnResult, &Unreachable}, AtomicCounter<NopeBase, NopeDeleter>{n} {
   }
 
   template <bool Shared>
   [[nodiscard]] Job* Done(BaseCore& /*caller*/) noexcept {
-    if constexpr (Single) {
+    if (this->SubEqual(1)) {
+      YACLIB_ASSERT(job != nullptr);
       executor->Submit(*job);
-    } else {
-      if (this->SubEqual(1)) {
-        YACLIB_ASSERT(job != nullptr);
-        executor->Submit(*job);
-      }
     }
     return nullptr;
   }
@@ -52,10 +44,9 @@ class AwaitOnEvent : public Job, public AwaitOnCounterT<Single> {
 };
 
 template <typename E, typename Handle>
-struct [[nodiscard]] AwaitOnAwaiter final : AwaitOnEvent<true, E> {
-  explicit AwaitOnAwaiter(E& e, Handle caller) noexcept : AwaitOnEvent<true, E>{1} {
-    this->job = &caller.core;
-    this->executor = &e;
+class [[nodiscard]] AwaitOnAwaiter final {
+ public:
+  explicit AwaitOnAwaiter(E& e, Handle caller) noexcept : _executor{e}, _caller{caller} {
   }
 
   constexpr bool await_ready() const noexcept {
@@ -64,18 +55,21 @@ struct [[nodiscard]] AwaitOnAwaiter final : AwaitOnEvent<true, E> {
 
   template <typename Promise>
   YACLIB_INLINE void await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-    auto& core = handle.promise();
-    core._executor = this->executor;
-    Handle caller_handle{*this->job};
-    this->job = &core;
-
-    if (!caller_handle.SetCallback(this->GetCall())) {
-      this->executor->Submit(core);
+    auto& promise = handle.promise();
+    promise._executor = &_executor;
+    promise.resume = &Promise::template OnSubmit<E>;
+    if (!_caller.SetCallback(promise)) {
+      promise.resume = &Promise::OnRun;
+      _executor.Submit(promise);
     }
   }
 
   constexpr void await_resume() const noexcept {
   }
+
+ private:
+  E& _executor;
+  Handle _caller;
 };
 
 template <typename E, typename Event>

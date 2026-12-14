@@ -1,7 +1,7 @@
 #pragma once
 
-#include <yaclib/algo/detail/base_core.hpp>
 #include <yaclib/exe/executor.hpp>
+#include <yaclib/exe/job.hpp>
 #include <yaclib/util/detail/atomic_counter.hpp>
 #include <yaclib/util/detail/default_event.hpp>
 #include <yaclib/util/detail/mutex_event.hpp>
@@ -72,23 +72,6 @@ class OneShotEvent {
     OneShotEvent& _event;
   };
 
-  struct ExtendedAwaiter : Job, BaseAwaiter {
-    explicit ExtendedAwaiter(OneShotEvent& event) noexcept : Job{&OnSet, &detail::Unreachable}, BaseAwaiter{event} {
-    }
-
-   protected:
-    static void* OnSet(Job* self, Job* /*from*/) {
-      auto& core = *static_cast<ExtendedAwaiter&>(*self)._core;
-      core._executor->Submit(core);
-      return nullptr;
-    }
-
-    union {
-      IExecutor* _executor;
-      detail::BaseCore* _core;
-    };
-  };
-
   class [[nodiscard]] InlineAwaiter final : public BaseAwaiter {
    public:
     using BaseAwaiter::BaseAwaiter;
@@ -103,9 +86,9 @@ class OneShotEvent {
     }
   };
 
-  class [[nodiscard]] StickyAwaiter final : public ExtendedAwaiter {
+  class [[nodiscard]] StickyAwaiter final : public BaseAwaiter {
    public:
-    using ExtendedAwaiter::ExtendedAwaiter;
+    using BaseAwaiter::BaseAwaiter;
 
     YACLIB_INLINE bool await_ready() const noexcept {
       return _event.Ready();
@@ -113,15 +96,19 @@ class OneShotEvent {
 
     template <typename Promise>
     YACLIB_INLINE bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-      _core = &handle.promise();
-      return _event.TryAdd(*this);
+      auto& promise = handle.promise();
+      promise.resume = &Promise::template OnSubmit<IExecutor>;
+      if (_event.TryAdd(promise)) {
+        return true;
+      }
+      promise.resume = &Promise::OnRun;
+      return false;
     }
   };
 
-  class [[nodiscard]] OnAwaiter final : public ExtendedAwaiter {
+  class [[nodiscard]] OnAwaiter final : public BaseAwaiter {
    public:
-    explicit OnAwaiter(OneShotEvent& event, IExecutor& executor) noexcept : ExtendedAwaiter{event} {
-      _executor = &executor;
+    explicit OnAwaiter(OneShotEvent& event, IExecutor& executor) noexcept : BaseAwaiter{event}, _executor{executor} {
     }
 
     constexpr bool await_ready() const noexcept {
@@ -130,13 +117,17 @@ class OneShotEvent {
 
     template <typename Promise>
     YACLIB_INLINE void await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-      auto& core = handle.promise();
-      core._executor = _executor;
-      _core = &core;
-      if (!_event.TryAdd(*this)) {
-        Call();
+      auto& promise = handle.promise();
+      promise._executor = &_executor;
+      promise.resume = &Promise::template OnSubmit<IExecutor>;
+      if (!_event.TryAdd(promise)) {
+        promise.resume = &Promise::OnRun;
+        _executor.Submit(promise);
       }
     }
+
+   private:
+    IExecutor& _executor;
   };
 
  public:
