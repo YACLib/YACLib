@@ -225,15 +225,12 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     //       kAsync != AsyncType::None: Async operation of our callback can outlive the previous core
     //       - So in the last two cases, we assume ownership of the SharedCore beforehand and release it here
     // If Async, then we always have ownership of the async result of our callback
-    constexpr bool kReleaseCaller =
-      (!IsRun(Type) && (IsFromUnique(Type) || IsCall(Type) || kAsync != AsyncType::None)) || Async;
-    [[maybe_unused]] BaseCore* caller = nullptr;
-    if constexpr (kReleaseCaller) {
-      caller = this->_caller;
-    }
-    this->Store(std::forward<R>(value));
-    if constexpr (kReleaseCaller) {
+    if constexpr ((!IsRun(Type) && (IsFromUnique(Type) || IsCall(Type) || kAsync != AsyncType::None)) || Async) {
+      auto* caller = this->_caller;
+      this->Store(std::forward<R>(value));
       caller->DecRef();
+    } else {
+      this->Store(std::forward<R>(value));
     }
     if constexpr (!Async) {
       this->Destroy();
