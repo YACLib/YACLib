@@ -145,7 +145,8 @@ def parse_lcov(text, skipped):
                          if c or (no not in skip and not in_define(path, no))}
         branches = {k: max(v) for k, v in data["branches"].items()}
         data["branches"] = {k: t for k, t in branches.items()
-                            if (t or k[0] not in skip) and not not_logic(path, k[0])}
+                            if (t or k[0] not in skip) and not not_logic(path, k[0])
+                            and not branch_noise(path, k[0], k[2])}
     return files
 
 
@@ -245,8 +246,7 @@ def summarize(files, decisions, changed):
         for no, (_, c) in sorted(data["functions"].items()):
             count("Functions", path, no, c, "function")
         for (no, _, branch), taken in sorted(data["branches"].items(), key=branch_key):
-            if not branch_noise(path, no, branch):
-                count("Branches", path, no, taken, "branch " + ("true" if int(branch) % 2 == 0 else "false"))
+            count("Branches", path, no, taken, "branch " + ("true" if int(branch) % 2 == 0 else "false"))
     for path, records in sorted(decisions.items()):
         for (no, col, _, _), d in sorted(records.items()):
             if not d["executed"]:
