@@ -1081,7 +1081,11 @@ yaclib::Future<int> recursiveEagerCoro(int x) {
   co_return std::move(task).Touch();  // set break point here, gdb not cool with coro
 }
 
+#if YACLIB_FAULT == 1
+static constexpr int kLazyRecursion = 10'000;
+#else
 static constexpr int kLazyRecursion = 1'000'000;
+#endif
 // 100 doesn't work for some debug builds with sanitizers
 static constexpr int kEagerRecursion = 10;
 
