@@ -73,14 +73,14 @@ class SharedCore : public ResultCore<V, T> {
     return result;
   }
 
-  [[nodiscard]] bool SetCallback(Job& waiter) noexcept {
+  [[nodiscard]] bool SetCallback(Resumable& waiter) noexcept {
     return BaseCore::SetCallbackImpl<true>(waiter);
   }
 
-  Job* SetResult() noexcept {
+  Resumable* SetResult() noexcept {
     std::size_t refs = 3;
     if (auto* head = BaseCore::SetResultImpl()) {
-      while (auto* next = static_cast<Job*>(head->next)) {
+      while (auto* next = static_cast<Resumable*>(head->next)) {
         Wake(head, this);
         head = next;
       }

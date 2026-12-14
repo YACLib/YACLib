@@ -9,7 +9,7 @@ namespace yaclib {
 namespace detail {
 
 template <typename Core, typename Caller>
-void* TakeResult(Job* self, Job* from) {
+void* TakeResult(Resumable* self, Resumable* from) {
   auto& core = static_cast<Core&>(*self);
   auto& caller = static_cast<Caller&>(*from);
   if constexpr (std::is_same_v<Caller, UniqueCore<typename Caller::Value, typename Caller::Trait>>) {

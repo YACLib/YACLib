@@ -1,4 +1,3 @@
-#include <yaclib/algo/one_shot_event.hpp>
 #include <yaclib/async/contract.hpp>
 #include <yaclib/async/future.hpp>
 #include <yaclib/async/promise.hpp>
@@ -28,19 +27,6 @@ TEST(Job, Call) {
   CheckCall();
 #else
   EXPECT_FATAL_FAILURE(CheckCall(), "");
-#endif
-}
-
-void CheckDrop() {
-  yaclib::OneShotEvent::Waiter waiter;
-  waiter.Drop();
-}
-
-TEST(Job, Drop) {
-#ifndef YACLIB_LOG_DEBUG
-  CheckDrop();
-#else
-  EXPECT_FATAL_FAILURE(CheckDrop(), "");
 #endif
 }
 

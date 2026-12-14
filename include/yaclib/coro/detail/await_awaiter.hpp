@@ -102,20 +102,19 @@ class [[nodiscard]] StickyAwaiter final {
 };
 
 template <bool Sticky>
-class AwaitEvent : public Job, public AtomicCounter<NopeBase, NopeDeleter> {
+class AwaitEvent : public Resumable, public AtomicCounter<NopeBase, NopeDeleter> {
  public:
-  explicit AwaitEvent(std::size_t count) noexcept
-    : Job{&OnResult, &Unreachable}, AtomicCounter<NopeBase, NopeDeleter>{count} {
+  explicit AwaitEvent(std::size_t count) noexcept : Resumable{&OnResult}, AtomicCounter<NopeBase, NopeDeleter>{count} {
   }
 
   static constexpr auto kShared = false;
 
-  Job& GetCall() noexcept {
+  Resumable& GetCall() noexcept {
     return *this;
   }
 
   template <bool Shared>
-  [[nodiscard]] Job* Done(BaseCore& caller) noexcept {
+  [[nodiscard]] Resumable* Done(BaseCore& caller) noexcept {
     if (!this->SubEqual(1)) {
       return nullptr;
     }
@@ -130,7 +129,7 @@ class AwaitEvent : public Job, public AtomicCounter<NopeBase, NopeDeleter> {
   }
 
  private:
-  static void* OnResult(Job* self, Job* from) {
+  static void* OnResult(Resumable* self, Resumable* from) {
     auto* next = static_cast<AwaitEvent&>(*self).template Done<false>(static_cast<BaseCore&>(*from));
     if (next != nullptr) {
       YACLIB_WAKE(next, self);

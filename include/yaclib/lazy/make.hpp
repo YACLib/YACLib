@@ -27,9 +27,10 @@ class ReadyCore : public UniqueCore<V, T> {
   }
 
  private:
-  static void* OnRun(Job* self, Job* /*from*/) {
-    self->destroy = &BaseCore::Free<ReadyCore>;
-    auto* next = static_cast<ReadyCore&>(*self).SetResult();
+  static void* OnRun(Resumable* self, Resumable* /*from*/) {
+    auto& core = static_cast<ReadyCore&>(*self);
+    core.destroy = &BaseCore::Free<ReadyCore>;
+    auto* next = core.SetResult();
     if (next != nullptr) {
       YACLIB_WAKE(next, self);
     }

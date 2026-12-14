@@ -87,12 +87,12 @@ class PromiseType final : public std::conditional_t<Shared, SharedCore<V, T>, Un
     this->Store(Unit{});
   }
 
-  static void* OnRun(Job* self, Job* /*from*/) {
+  static void* OnRun(Resumable* self, Resumable* /*from*/) {
     return Handle::from_promise(static_cast<PromiseType&>(*self)).address();
   }
 
   template <bool FromShared>
-  static void* OnResult(Job* self, Job* from) {
+  static void* OnResult(Resumable* self, Resumable* from) {
     auto& promise = static_cast<PromiseType&>(*self);
     static_cast<BaseCore&>(*from).template TransferExecutorTo<FromShared>(promise);
     promise.resume = &OnRun;
@@ -100,7 +100,7 @@ class PromiseType final : public std::conditional_t<Shared, SharedCore<V, T>, Un
   }
 
   template <typename E>
-  static void* OnSubmit(Job* self, Job* /*from*/) {
+  static void* OnSubmit(Resumable* self, Resumable* /*from*/) {
     auto& promise = static_cast<PromiseType&>(*self);
     promise.resume = &OnRun;
     static_cast<E&>(*promise._executor).Submit(promise);

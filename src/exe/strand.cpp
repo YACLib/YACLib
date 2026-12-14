@@ -32,7 +32,7 @@ void Strand::Submit(Job& job) noexcept {
   }
 }
 
-void* Strand::OnRun(Job* self, Job* /*from*/) {
+void* Strand::OnRun(Resumable* self, Resumable* /*from*/) {
   auto& strand = static_cast<Strand&>(*self);
   auto* node = strand._jobs.exchange(nullptr, std::memory_order_acquire);
   Node* prev = nullptr;

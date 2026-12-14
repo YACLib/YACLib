@@ -3,16 +3,16 @@
 namespace yaclib::detail {
 namespace {
 
-void* DropCaller(Job* /*self*/, Job* from) {
+void* DropCaller(Resumable* /*self*/, Resumable* from) {
   static_cast<BaseCore*>(from)->DecRef();
   return nullptr;
 }
 
-Job sDropCore{&DropCaller, &Unreachable};
+Resumable sDropCore{&DropCaller};
 
 }  // namespace
 
-Job& MakeDrop() noexcept {
+Resumable& MakeDrop() noexcept {
   return sDropCore;
 }
 

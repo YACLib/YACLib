@@ -15,7 +15,7 @@ class UniqueJob final : public Job, public SafeCall<Func> {
   }
 
  private:
-  static void* OnRun(Job* self, Job* /*from*/) {
+  static void* OnRun(Resumable* self, Resumable* /*from*/) {
     auto* job = static_cast<UniqueJob*>(self);
     job->SafeCall<Func>::Call();
     delete job;

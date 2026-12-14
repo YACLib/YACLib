@@ -25,15 +25,15 @@ class UniqueCore : public ResultCore<V, T> {
     return result;
   }
 
-  void StoreCallback(Job& waiter) noexcept {
+  void StoreCallback(Resumable& waiter) noexcept {
     BaseCore::StoreCallbackImpl(waiter);
   }
 
-  [[nodiscard]] bool SetCallback(Job& waiter) noexcept {
+  [[nodiscard]] bool SetCallback(Resumable& waiter) noexcept {
     return BaseCore::SetCallbackImpl<false>(waiter);
   }
 
-  [[nodiscard]] Job* SetResult() noexcept {
+  [[nodiscard]] Resumable* SetResult() noexcept {
     return BaseCore::SetResultImpl();
   }
 };

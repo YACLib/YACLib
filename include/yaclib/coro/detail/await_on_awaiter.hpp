@@ -11,20 +11,19 @@
 namespace yaclib::detail {
 
 template <typename E>
-class AwaitOnEvent : public Job, public AtomicCounter<NopeBase, NopeDeleter> {
+class AwaitOnEvent : public Resumable, public AtomicCounter<NopeBase, NopeDeleter> {
  public:
   static constexpr auto kShared = false;
 
-  Job& GetCall() noexcept {
+  Resumable& GetCall() noexcept {
     return *this;
   }
 
-  explicit AwaitOnEvent(std::size_t n) noexcept
-    : Job{&OnResult, &Unreachable}, AtomicCounter<NopeBase, NopeDeleter>{n} {
+  explicit AwaitOnEvent(std::size_t n) noexcept : Resumable{&OnResult}, AtomicCounter<NopeBase, NopeDeleter>{n} {
   }
 
   template <bool Shared>
-  [[nodiscard]] Job* Done(BaseCore& /*caller*/) noexcept {
+  [[nodiscard]] Resumable* Done(BaseCore& /*caller*/) noexcept {
     if (this->SubEqual(1)) {
       YACLIB_ASSERT(job != nullptr);
       executor->Submit(*job);
@@ -37,7 +36,7 @@ class AwaitOnEvent : public Job, public AtomicCounter<NopeBase, NopeDeleter> {
   E* executor{nullptr};
 
  private:
-  static void* OnResult(Job* self, Job* from) {
+  static void* OnResult(Resumable* self, Resumable* from) {
     std::ignore = static_cast<AwaitOnEvent&>(*self).template Done<false>(static_cast<BaseCore&>(*from));
     return nullptr;
   }

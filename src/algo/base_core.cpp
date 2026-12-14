@@ -3,7 +3,7 @@
 namespace yaclib::detail {
 
 template <bool Shared>
-[[nodiscard]] bool BaseCore::SetCallbackImpl(Job& waiter) noexcept {
+[[nodiscard]] bool BaseCore::SetCallbackImpl(Resumable& waiter) noexcept {
   YACLIB_ASSERT(reinterpret_cast<std::uintptr_t>(&waiter) != kEmpty);
   YACLIB_ASSERT(reinterpret_cast<std::uintptr_t>(&waiter) != kResult);
   if constexpr (Shared) {
@@ -12,7 +12,7 @@ template <bool Shared>
       if (next == kResult) {
         return false;
       }
-      waiter.next = reinterpret_cast<Job*>(next);
+      waiter.next = reinterpret_cast<Resumable*>(next);
     } while (!_callback.compare_exchange_weak(next, reinterpret_cast<std::uintptr_t>(&waiter),
                                               std::memory_order_release, std::memory_order_acquire));
     return true;
@@ -24,8 +24,8 @@ template <bool Shared>
   }
 }
 
-template bool BaseCore::SetCallbackImpl<false>(Job&) noexcept;
-template bool BaseCore::SetCallbackImpl<true>(Job&) noexcept;
+template bool BaseCore::SetCallbackImpl<false>(Resumable&) noexcept;
+template bool BaseCore::SetCallbackImpl<true>(Resumable&) noexcept;
 
 [[nodiscard]] bool BaseCore::ResetImpl() noexcept {
   // Resetting a callback is not supported in shared cores
@@ -33,10 +33,10 @@ template bool BaseCore::SetCallbackImpl<true>(Job&) noexcept;
   return expected != kResult && _callback.compare_exchange_strong(expected, kEmpty, std::memory_order_relaxed);
 }
 
-[[nodiscard]] Job* BaseCore::SetResultImpl() noexcept {
+[[nodiscard]] Resumable* BaseCore::SetResultImpl() noexcept {
   const auto expected = _callback.exchange(kResult, std::memory_order_acq_rel);
   YACLIB_ASSERT(expected != kResult);
-  return reinterpret_cast<Job*>(expected);
+  return reinterpret_cast<Resumable*>(expected);
 }
 
 }  // namespace yaclib::detail

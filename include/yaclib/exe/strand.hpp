@@ -20,7 +20,7 @@ class Strand : private Job, public IExecutor {
   void Submit(Job& job) noexcept final;
 
  private:
-  static void* OnRun(Job* self, Job* from);
+  static void* OnRun(Resumable* self, Resumable* from);
 
   static void OnDrop(Job* self) noexcept;
 

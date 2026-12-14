@@ -28,7 +28,7 @@ class OneShotEvent {
    * But only if TryAdd return true.
    * It can return false if on Event already was called Set
    */
-  bool TryAdd(Job& job) noexcept;
+  bool TryAdd(detail::Resumable& job) noexcept;
 
   /**
    * was or not Set
@@ -202,12 +202,12 @@ class OneShotEvent {
    * _event.Set();
    * // code like OneShotEvent::Wait() but with our own _waiter
    */
-  struct Waiter : Job, detail::DefaultEvent {
-    Waiter() noexcept : Job{&OnSet, &detail::Unreachable} {
+  struct Waiter : detail::Resumable, detail::DefaultEvent {
+    Waiter() noexcept : Resumable{&OnSet} {
     }
 
    private:
-    static void* OnSet(Job* self, Job* /*from*/) {
+    static void* OnSet(Resumable* self, Resumable* /*from*/) {
       static_cast<Waiter&>(*self).Set();
       return nullptr;
     }
@@ -216,8 +216,8 @@ class OneShotEvent {
   /**
    * Public only because Waiter is public
    */
-  struct TimedWaiter : Job, detail::MutexEvent {
-    TimedWaiter() noexcept : Job{&OnSet, &detail::Unreachable} {
+  struct TimedWaiter : detail::Resumable, detail::MutexEvent {
+    TimedWaiter() noexcept : Resumable{&OnSet} {
     }
 
     void DecRef() noexcept {
@@ -225,7 +225,7 @@ class OneShotEvent {
     }
 
    private:
-    static void* OnSet(Job* self, Job* /*from*/) {
+    static void* OnSet(Resumable* self, Resumable* /*from*/) {
       auto& waiter = static_cast<TimedWaiter&>(*self);
       // TODO(MBkkt) Possible optimization: call Set() only if ref count != 1?
       waiter.Set();

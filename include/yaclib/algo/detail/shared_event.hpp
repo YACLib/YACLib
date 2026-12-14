@@ -13,14 +13,14 @@ namespace yaclib::detail {
 // so we need many waiters (many .next pointers)
 // This callback just dispatches to the Event
 template <typename Event>
-struct EventHelperCallback final : Job {
-  EventHelperCallback(Event* event = nullptr) noexcept : Job{&OnResult, &Unreachable}, event{event} {
+struct EventHelperCallback final : Resumable {
+  EventHelperCallback(Event* event = nullptr) noexcept : Resumable{&OnResult}, event{event} {
   }
 
   Event* event;
 
  private:
-  static void* OnResult(Job* self, Job* from) {
+  static void* OnResult(Resumable* self, Resumable* from) {
     auto* next = static_cast<EventHelperCallback&>(*self).event->template Done<true>(static_cast<BaseCore&>(*from));
     if (next != nullptr) {
       YACLIB_WAKE(next, self);

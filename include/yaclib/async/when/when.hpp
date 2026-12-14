@@ -95,12 +95,12 @@ YACLIB_INLINE void Release(Combinator& combinator) noexcept {
 }
 
 template <typename Combinator, typename Core, std::size_t Index>
-struct CombinatorCallback final : Job {
-  CombinatorCallback(Combinator* self = nullptr) noexcept : Job{&OnResult, &detail::Unreachable}, _self{self} {
+struct CombinatorCallback final : detail::Resumable {
+  CombinatorCallback(Combinator* self = nullptr) noexcept : Resumable{&OnResult}, _self{self} {
   }
 
  private:
-  static void* OnResult(Job* self, Job* from) {
+  static void* OnResult(Resumable* self, Resumable* from) {
     static_cast<CombinatorCallback&>(*self).Impl(static_cast<Core&>(*from));
     return nullptr;
   }
@@ -129,9 +129,9 @@ struct CoreSignature {
 };
 
 template <typename Strategy, typename Core>
-struct SingleCombinator : Job {
+struct SingleCombinator : detail::Resumable {
   SingleCombinator(std::size_t count, typename Strategy::PromiseType p)
-    : Job{&OnResult, &detail::Unreachable}, st{count, std::move(p)} {
+    : Resumable{&OnResult}, st{count, std::move(p)} {
   }
 
   // Static case Set
@@ -164,7 +164,7 @@ struct SingleCombinator : Job {
   Strategy st;
 
  private:
-  static void* OnResult(Job* self, Job* from) {
+  static void* OnResult(Resumable* self, Resumable* from) {
     auto& combinator = static_cast<SingleCombinator&>(*self);
     Consume<0>(combinator.st, static_cast<Core&>(*from));
     Release(combinator);

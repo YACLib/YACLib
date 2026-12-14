@@ -8,7 +8,7 @@
 
 namespace yaclib::detail {
 
-Job& MakeDrop() noexcept;
+Resumable& MakeDrop() noexcept;
 
 class NoResultCore : public BaseCore {
  public:
@@ -19,11 +19,11 @@ class NoResultCore : public BaseCore {
   void Store(R&&) noexcept {
   }
 
-  void StoreCallback(Job& waiter) noexcept {
+  void StoreCallback(Resumable& waiter) noexcept {
     BaseCore::StoreCallbackImpl(waiter);
   }
 
-  [[nodiscard]] Job* SetResult() noexcept {
+  [[nodiscard]] Resumable* SetResult() noexcept {
     return BaseCore::SetResultImpl();
   }
 
@@ -118,16 +118,14 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
   explicit Core(Func&& f)
     : Base{IsRun(Type) ? &OnRun : &OnResult, IsRun(Type) || IsCall(Type) ? &OnDrop : kRelease},
       F{std::forward<Func>(f)} {
-    this->_caller = nullptr;
   }
 
  private:
   static constexpr Job::DestroyFn kRelease = Base::template kRelease<&BaseCore::Free<Core>>;
 
-  static void* OnResult(Job* self, Job* from) {
+  static void* OnResult(Resumable* self, Resumable* from) {
     auto& core = static_cast<Core&>(*self);
     auto& caller = static_cast<Caller&>(*from);
-    YACLIB_ASSERT(core._caller == nullptr);
     core._caller = &caller;
     if (!IsCall(Type) || !core._executor) {
       caller.template TransferExecutorTo<IsFromShared(Type)>(core);
@@ -149,9 +147,10 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     return nullptr;
   }
 
-  static void* OnRun(Job* self, Job* /*from*/) {
-    self->destroy = kRelease;
-    auto* next = static_cast<Core&>(*self).Start();
+  static void* OnRun(Resumable* self, Resumable* /*from*/) {
+    auto& core = static_cast<Core&>(*self);
+    core.destroy = kRelease;
+    auto* next = core.Start();
     if (next != nullptr) {
       YACLIB_WAKE(next, self);
     }
@@ -165,7 +164,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     }
   }
 
-  static void* OnAsync(Job* self, [[maybe_unused]] Job* from) {
+  static void* OnAsync(Resumable* self, [[maybe_unused]] Resumable* from) {
     auto& core = static_cast<Core&>(*self);
     YACLIB_ASSERT(from == core._caller);
     auto* next = core.AsyncDone();
@@ -175,9 +174,8 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     return nullptr;
   }
 
-  [[nodiscard]] YACLIB_INLINE Job* Start() noexcept {
+  [[nodiscard]] YACLIB_INLINE Resumable* Start() noexcept {
     if constexpr (IsRun(Type)) {
-      YACLIB_ASSERT(this->_caller == nullptr);
       if constexpr (is_invocable_v<Invoke>) {
         return CallImpl(Unit{});  // optimization
       } else {
@@ -189,14 +187,14 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     }
   }
 
-  [[nodiscard]] YACLIB_INLINE Job* AsyncDone() noexcept {
+  [[nodiscard]] YACLIB_INLINE Resumable* AsyncDone() noexcept {
     static constexpr bool AsyncShared = kAsync == AsyncType::Shared;
     auto& core = static_cast<ResultCore<Ret, T>&>(*this->_caller);
     return Done<true>(core.template MoveOrConst<!AsyncShared>());
   }
 
   template <typename R>
-  [[nodiscard]] YACLIB_INLINE Job* CallImpl(R&& r) noexcept try {
+  [[nodiscard]] YACLIB_INLINE Resumable* CallImpl(R&& r) noexcept try {
     if constexpr (std::is_same_v<remove_cvref_t<R>, Unit> || is_invocable_v<Invoke, ResultArg>) {
       return CallResolveAsync(std::forward<R>(r));
     } else {
@@ -207,7 +205,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
   }
 
   template <bool Async = false, typename R>
-  [[nodiscard]] YACLIB_INLINE Job* Done(R&& value) noexcept {
+  [[nodiscard]] YACLIB_INLINE Resumable* Done(R&& value) noexcept {
     // Order defined here is important:
     // 1. Save caller on stack
     // 2. Save return value to union where was caller
@@ -218,9 +216,6 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     // Other steps cannot be reordered, examples:
     // [] (X&& x) -> X&& { touch x, then return it by rvalue reference }
     // [X x]   () -> X&& { touch x, then return it by rvalue reference }
-    auto* caller = this->_caller;
-    this->Store(std::forward<R>(value));
-
     // We decrease the reference count in the following cases:
     // If !Async (We are now not called by the async result of our callback), then:
     //   !Type & Run : We are not the first callback in the chain so there is a previous core AND:
@@ -230,7 +225,14 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     //       kAsync != AsyncType::None: Async operation of our callback can outlive the previous core
     //       - So in the last two cases, we assume ownership of the SharedCore beforehand and release it here
     // If Async, then we always have ownership of the async result of our callback
-    if constexpr ((!IsRun(Type) && (IsFromUnique(Type) || IsCall(Type) || kAsync != AsyncType::None)) || Async) {
+    constexpr bool kReleaseCaller =
+      (!IsRun(Type) && (IsFromUnique(Type) || IsCall(Type) || kAsync != AsyncType::None)) || Async;
+    [[maybe_unused]] BaseCore* caller = nullptr;
+    if constexpr (kReleaseCaller) {
+      caller = this->_caller;
+    }
+    this->Store(std::forward<R>(value));
+    if constexpr (kReleaseCaller) {
       caller->DecRef();
     }
     if constexpr (!Async) {
@@ -240,7 +242,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
   }
 
   template <typename R>
-  [[nodiscard]] YACLIB_INLINE Job* CallResolveState(R&& r) {
+  [[nodiscard]] YACLIB_INLINE Resumable* CallResolveState(R&& r) {
     if constexpr (is_invocable_v<Invoke, Arg> || (std::is_void_v<Arg> && is_invocable_v<Invoke, Unit>)) {
       if (T::Ok(r)) {
         return CallResolveAsync(T::GetValue(std::forward<R>(r)));
@@ -274,7 +276,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
   }
 
   template <typename R>
-  [[nodiscard]] YACLIB_INLINE Job* CallResolveAsync(R&& value) {
+  [[nodiscard]] YACLIB_INLINE Resumable* CallResolveAsync(R&& value) {
     if constexpr (kAsync != AsyncType::None) {
       auto async = CallResolveVoid(std::forward<R>(value));
       // In the case of SharedFuture we also release here because the

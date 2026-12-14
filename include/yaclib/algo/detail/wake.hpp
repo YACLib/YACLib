@@ -14,13 +14,13 @@
 namespace yaclib::detail {
 
 #if YACLIB_TAIL_CALLS == 0
-YACLIB_INLINE void* Handover(Job* self, Job* waiter) noexcept {
+YACLIB_INLINE void* Handover(Resumable* self, Resumable* waiter) noexcept {
   self->next = waiter;
   return self;
 }
 #endif
 
-YACLIB_INLINE void Wake(Job* waiter, Job* from) noexcept {
+YACLIB_INLINE void Wake(Resumable* waiter, Resumable* from) noexcept {
   Continue(Run(waiter, from));
 }
 

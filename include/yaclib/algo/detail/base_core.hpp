@@ -49,17 +49,17 @@ class BaseCore : public Job {
   BaseCore(State state, ResumeFn resume, DestroyFn destroy) noexcept : Job{resume, destroy}, _callback{state} {
   }
 
-  void StoreCallbackImpl(Job& waiter) noexcept {
+  void StoreCallbackImpl(Resumable& waiter) noexcept {
     YACLIB_ASSERT(_callback.load(std::memory_order_relaxed) == kEmpty);
     _callback.store(reinterpret_cast<std::uintptr_t>(&waiter), std::memory_order_relaxed);
   }
 
   template <bool Shared>
-  [[nodiscard]] bool SetCallbackImpl(Job& waiter) noexcept;
+  [[nodiscard]] bool SetCallbackImpl(Resumable& waiter) noexcept;
 
   [[nodiscard]] bool ResetImpl() noexcept;
 
-  [[nodiscard]] Job* SetResultImpl() noexcept;
+  [[nodiscard]] Resumable* SetResultImpl() noexcept;
 
   yaclib_std::atomic_uintptr_t _callback;
 
@@ -71,11 +71,11 @@ class BaseCore : public Job {
 };
 
 struct UniqueHandle {
-  void StoreCallback(Job& waiter) noexcept {
+  void StoreCallback(Resumable& waiter) noexcept {
     core.StoreCallbackImpl(waiter);
   }
 
-  bool SetCallback(Job& waiter) noexcept {
+  bool SetCallback(Resumable& waiter) noexcept {
     return core.SetCallbackImpl<false>(waiter);
   }
 
@@ -87,7 +87,7 @@ struct UniqueHandle {
 };
 
 struct SharedHandle {
-  bool SetCallback(Job& waiter) noexcept {
+  bool SetCallback(Resumable& waiter) noexcept {
     return core.SetCallbackImpl<true>(waiter);
   }
 

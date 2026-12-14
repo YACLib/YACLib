@@ -41,7 +41,7 @@ class PromiseCore : public std::conditional_t<Shared, SharedCore<V, T>, UniqueCo
     }
   }
 
-  static void* OnRun(Job* self, Job* /*from*/) {
+  static void* OnRun(Resumable* self, Resumable* /*from*/) {
     auto& core = static_cast<PromiseCore&>(*self);
     core.destroy = kRelease;
     PromiseT promise{CorePtrT{NoRefTag{}, &core}};
