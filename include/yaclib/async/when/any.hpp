@@ -25,7 +25,7 @@ struct Any<FailPolicy::None, OutputValue, Trait, InputCore> {
 
   template <typename R>
   void Consume(R&& result) {
-    if (!_done.load(std::memory_order_relaxed) && !_done.exchange(true, std::memory_order_acq_rel)) {
+    if (yaclib::detail::TryClaim(_done)) {
       if (Trait::Ok(result)) {
         std::move(_p).Set(Trait::GetValue(std::forward<R>(result)));
       } else {
@@ -52,17 +52,13 @@ struct Any<FailPolicy::FirstFail, OutputValue, Trait, InputCore> {
   template <typename R>
   void Consume(R&& result) {
     if (Trait::Ok(result)) {
-      if ((_state.load(std::memory_order_relaxed) & kValue) == 0 &&
-          (_state.fetch_or(kValue, std::memory_order_acq_rel) & kValue) == 0) {
+      if (TryClaim(kValue, kValue)) {
         std::move(_p).Set(Trait::GetValue(std::forward<R>(result)));
       }
-    } else {
+    } else if (TryClaim(kError, kValue | kError)) {
       // kError is an exclusive reservation taken before constructing _error,
       // only the destructor reads it afterwards, ordered by the combinator refcount
-      if (_state.load(std::memory_order_relaxed) == kEmpty &&
-          (_state.fetch_or(kError, std::memory_order_acq_rel) & kError) == 0) {
-        ::new (&_error.error) Error{Trait::GetError(std::forward<R>(result))};
-      }
+      ::new (&_error.error) Error{Trait::GetError(std::forward<R>(result))};
     }
   }
 
@@ -82,6 +78,14 @@ struct Any<FailPolicy::FirstFail, OutputValue, Trait, InputCore> {
   static constexpr unsigned char kEmpty = 0;
   static constexpr unsigned char kValue = 1;
   static constexpr unsigned char kError = 2;
+
+  [[nodiscard]] bool TryClaim(unsigned char flag, unsigned char blockers) noexcept {
+    auto first = (_state.load(std::memory_order_relaxed) & blockers) == 0;
+    if (first) {
+      first = (_state.fetch_or(flag, std::memory_order_acq_rel) & flag) == 0;
+    }
+    return first;
+  }
 
   union State {
     YACLIB_NO_UNIQUE_ADDRESS Unit stub;
@@ -110,14 +114,17 @@ struct Any<FailPolicy::LastFail, OutputValue, Trait, InputCore> {
 
   template <typename R>
   void Consume(R&& result) {
-    if (!DoneImpl(_state.load(std::memory_order_acquire))) {
-      if (Trait::Ok(result)) {
-        if (!DoneImpl(_state.exchange(1, std::memory_order_acq_rel))) {
-          std::move(_p).Set(Trait::GetValue(std::forward<R>(result)));
-        }
-      } else if (_state.fetch_sub(2, std::memory_order_acq_rel) == 2) {
-        std::move(_p).Set(Trait::GetError(std::forward<R>(result)));
+    if (Trait::Ok(result)) {
+      auto first = !DoneImpl(_state.load(std::memory_order_acquire));
+      if (first) {
+        first = !DoneImpl(_state.exchange(1, std::memory_order_acq_rel));
       }
+      if (first) {
+        std::move(_p).Set(Trait::GetValue(std::forward<R>(result)));
+      }
+    } else if (!DoneImpl(_state.load(std::memory_order_acquire)) &&
+               _state.fetch_sub(2, std::memory_order_acq_rel) == 2) {
+      std::move(_p).Set(Trait::GetError(std::forward<R>(result)));
     }
   }
 

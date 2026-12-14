@@ -113,8 +113,7 @@ struct All<FailPolicy::FirstFail, OutputValue, Trait, InputCore> {
 
   void Consume(InputCore& core) {
     auto& result = core.Get();
-    if (!Trait::Ok(result) && !_done.load(std::memory_order_relaxed) &&
-        !_done.exchange(true, std::memory_order_acq_rel)) {
+    if (!Trait::Ok(result) && yaclib::detail::TryClaim(_done)) {
       // The input can be a SharedCore whose result alive SharedFutures still read, so copy
       std::move(_p).Set(Trait::GetError(std::as_const(result)));
     }
