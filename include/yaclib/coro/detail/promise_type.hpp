@@ -87,11 +87,19 @@ class PromiseType final : public std::conditional_t<Shared, SharedCore<V, T>, Un
     this->Store(Unit{});
   }
 
- private:
   static void* OnRun(Job* self, Job* /*from*/) {
     return Handle::from_promise(static_cast<PromiseType&>(*self)).address();
   }
 
+  template <bool FromShared>
+  static void* OnResult(Job* self, Job* from) {
+    auto& promise = static_cast<PromiseType&>(*self);
+    static_cast<BaseCore&>(*from).template TransferExecutorTo<FromShared>(promise);
+    promise.resume = &OnRun;
+    return OnRun(self, from);
+  }
+
+ private:
   static void OnFree(Job* self) noexcept {
     Handle::from_promise(static_cast<PromiseType&>(*self)).destroy();
   }

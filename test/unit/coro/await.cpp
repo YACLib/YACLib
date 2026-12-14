@@ -146,6 +146,25 @@ TEST(SharedFuture, AwaitingCoroutinesContinueOnSharedExecutor) {
   EXPECT_EQ(std::move(then).Get().Ok(), 2);
 }
 
+TEST(Future, AwaitingCoroutineContinuesOnFutureExecutor) {
+  yaclib::ManualExecutor e;
+  yaclib::ManualExecutor own;
+  auto [f, p] = yaclib::MakeContractOn<int>(e);
+  auto coro = [](yaclib::ManualExecutor& own, yaclib::FutureOn<int> future) -> yaclib::Future<int> {
+    co_await yaclib::On(own);
+    auto value = co_await std::move(future);
+    co_await yaclib::kYield;
+    co_return value;
+  };
+  auto result = coro(own, std::move(f));
+  EXPECT_EQ(own.Drain(), std::size_t{1});
+  std::move(p).Set(1);
+  EXPECT_FALSE(result.Ready());
+  EXPECT_EQ(own.Drain(), std::size_t{0});
+  EXPECT_EQ(e.Drain(), std::size_t{1});
+  EXPECT_EQ(std::move(result).Get().Ok(), 1);
+}
+
 TEST(SharedFuture, AwaitManyContinuesOnLastSharedExecutor) {
   yaclib::ManualExecutor e1;
   yaclib::ManualExecutor e2;
@@ -367,6 +386,7 @@ TYPED_TEST(AsyncSuite, AwaitSetBetweenReadyAndSuspend) {
     EXPECT_FALSE(awaiter.await_ready());
     std::move(promise).Set(1);
     co_await SuspendAfterReady{awaiter};
+    co_await yaclib::kYield;
     co_return awaiter.await_resume();
   };
   EXPECT_EQ(coro().Get().Ok(), 1);
