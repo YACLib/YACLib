@@ -359,3 +359,32 @@ TEST(Wait, WaitOnMix) {
   tp.HardStop();
   tp.Wait();
 }
+
+namespace {
+
+yaclib::SharedPromise<int>* sCompleteAtWait = nullptr;
+
+struct CompleteAtWait : yaclib::detail::MutexEvent {
+  void Wait(Token& token) noexcept {
+    token.unlock();
+    std::move(*sCompleteAtWait).Set(42);
+    token.lock();
+    MutexEvent::Wait(token);
+  }
+};
+
+}  // namespace
+
+TEST(Wait, WaitOnSharedFuturesAndFuture) {
+  auto [sf1, sp1] = yaclib::MakeSharedContract<int>();
+  auto [sf2, sp2] = yaclib::MakeSharedContract<int>();
+  auto [f, p] = yaclib::MakeContract<int>();
+  std::move(sp1).Set(1);
+  std::move(p).Set(2);
+  sCompleteAtWait = &sp2;
+  yaclib::Wait<CompleteAtWait>(sf1, f, sf2);
+  sCompleteAtWait = nullptr;
+  EXPECT_EQ(sf1.Touch().Value(), 1);
+  EXPECT_EQ(std::move(f).Touch().Value(), 2);
+  EXPECT_EQ(sf2.Touch().Value(), 42);
+}
