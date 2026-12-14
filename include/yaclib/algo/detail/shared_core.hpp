@@ -49,13 +49,13 @@ class SharedCore : public ResultCore<V, T> {
     return _refs.load(std::memory_order_acquire);
   }
 
-  [[nodiscard]] bool Unref() noexcept {
+  [[nodiscard]] bool Unref(std::size_t refs = 1) noexcept {
 #ifdef YACLIB_TSAN
-    return _refs.fetch_sub(1, std::memory_order_acq_rel) == 1;
+    return _refs.fetch_sub(refs, std::memory_order_acq_rel) == refs;
 #else
     // Thread Sanitizer have false positive error with std::atomic_thread_fence
     // https://www.boost.org/doc/libs/1_76_0/doc/html/atomic/usage_examples.html#boost_atomic.usage_examples.example_reference_counters
-    if (_refs.fetch_sub(1, std::memory_order_release) == 1) {
+    if (_refs.fetch_sub(refs, std::memory_order_release) == refs) {
       yaclib_std::atomic_thread_fence(std::memory_order_acquire);
       return true;
     }
@@ -77,15 +77,8 @@ class SharedCore : public ResultCore<V, T> {
     return BaseCore::SetCallbackImpl<true>(waiter);
   }
 
-  // Users should be cautious calling SetInline on a SharedCore
-  // because the core's lifetime is managed by the SharedPromise and
-  // SharedFutures and they might all be gone by the time
-  // the callback is called
-  [[nodiscard]] Job* SetInline(Job& waiter) noexcept {
-    return SetCallback(waiter) ? nullptr : &waiter;
-  }
-
   Job* SetResult() noexcept {
+    std::size_t refs = 3;
     if (auto* head = BaseCore::SetResultImpl()) {
       while (auto* next = static_cast<Job*>(head->next)) {
         Wake(head, this);
@@ -95,11 +88,11 @@ class SharedCore : public ResultCore<V, T> {
       // If the refcount here is 2, the callback is the last one for
       // this core (no Shared futures left), so the value may be moved
       Wake(head, this);
-      _refs.fetch_sub(1, std::memory_order_release);
-    } else {
-      _refs.fetch_sub(2, std::memory_order_release);
+      refs = 2;
     }
-    DecRef();
+    if (Unref(refs)) {
+      BaseCore::DecRef();
+    }
     return nullptr;
   }
 

@@ -33,16 +33,8 @@ void Strand::Submit(Job& job) noexcept {
 }
 
 void* Strand::OnRun(Job* self, Job* /*from*/) {
-  static_cast<Strand&>(*self).RunJobs();
-  return nullptr;
-}
-
-void Strand::OnDrop(Job* self) noexcept {
-  static_cast<Strand&>(*self).DropJobs();
-}
-
-void Strand::RunJobs() noexcept {
-  auto* node = _jobs.exchange(nullptr, std::memory_order_acquire);
+  auto& strand = static_cast<Strand&>(*self);
+  auto* node = strand._jobs.exchange(nullptr, std::memory_order_acquire);
   Node* prev = nullptr;
   do {
     auto* next = node->next;
@@ -55,22 +47,24 @@ void Strand::RunJobs() noexcept {
     static_cast<Job*>(prev)->Call();
     prev = next;
   } while (prev != nullptr);
-  if (_jobs.load(std::memory_order_relaxed) == node &&
-      _jobs.compare_exchange_strong(node, Mark(), std::memory_order_release, std::memory_order_relaxed)) {
-    DecRef();
+  if (strand._jobs.load(std::memory_order_relaxed) == node &&
+      strand._jobs.compare_exchange_strong(node, strand.Mark(), std::memory_order_release, std::memory_order_relaxed)) {
+    strand.DecRef();
   } else {
-    _executor->Submit(*this);
+    strand._executor->Submit(strand);
   }
+  return nullptr;
 }
 
-void Strand::DropJobs() noexcept {
-  auto* node = _jobs.exchange(Mark(), std::memory_order_acq_rel);
+void Strand::OnDrop(Job* self) noexcept {
+  auto& strand = static_cast<Strand&>(*self);
+  auto* node = strand._jobs.exchange(strand.Mark(), std::memory_order_acq_rel);
   do {
     auto* next = node->next;
     static_cast<Job*>(node)->Drop();
     node = next;
   } while (node != nullptr);
-  DecRef();
+  strand.DecRef();
 }
 
 detail::Node* Strand::Mark() noexcept {

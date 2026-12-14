@@ -31,7 +31,7 @@ class BaseCore : public Job {
 
   template <typename Self>
   static void Free(Job* self) noexcept {
-    delete static_cast<Self*>(self);
+    static_cast<BaseCore*>(self)->Delete<Self>();
   }
 
   template <DestroyFn Delete>
@@ -62,6 +62,12 @@ class BaseCore : public Job {
   [[nodiscard]] Job* SetResultImpl() noexcept;
 
   yaclib_std::atomic_uintptr_t _callback;
+
+ private:
+  template <typename Self>
+  void Delete() noexcept {
+    delete static_cast<Self*>(this);
+  }
 };
 
 struct UniqueHandle {

@@ -129,7 +129,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     auto& caller = static_cast<Caller&>(*from);
     YACLIB_ASSERT(core._caller == nullptr);
     core._caller = &caller;
-    if (!core._executor) {
+    if (!IsCall(Type) || !core._executor) {
       caller.template TransferExecutorTo<IsFromShared(Type)>(core);
     }
     if constexpr (IsFromShared(Type) && (IsCall(Type) || kAsync != AsyncType::None)) {
@@ -387,7 +387,7 @@ bool TrySetCallback(UniqueCorePtr<V, T>& core, Func&& f) {
   YACLIB_ASSERT(core);
   auto* callback = MakeCore<CoreType::Detach | CoreType::FromUnique, V, T>(std::forward<Func>(f));
   callback->StoreCallback(MakeDrop());
-  callback->_executor = nullptr;
+  callback->_executor.Reset(NoRefTag{}, nullptr);
   if (core->SetCallback(*callback)) {
     core.Release();
     return true;
@@ -413,7 +413,10 @@ auto SetCallback(FromCorePtr&& core, IExecutor* executor, Func&& f) {
   if constexpr (IsDetach(CoreT)) {
     callback->StoreCallback(MakeDrop());
   }
-  callback->_executor = executor;
+  if (executor != nullptr) {
+    executor->IncRef();
+  }
+  callback->_executor.Reset(NoRefTag{}, executor);
 
   auto* caller = [&] {
     if constexpr (Unique) {
@@ -424,8 +427,8 @@ auto SetCallback(FromCorePtr&& core, IExecutor* executor, Func&& f) {
   }();
 
   if constexpr (!IsLazy(CoreT)) {
-    if (auto* waiter = caller->SetInline(*callback)) {
-      Wake(waiter, caller);
+    if (!caller->SetCallback(*callback)) {
+      Wake(callback, caller);
     }
   }
 

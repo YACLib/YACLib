@@ -33,10 +33,6 @@ class UniqueCore : public ResultCore<V, T> {
     return BaseCore::SetCallbackImpl<false>(waiter);
   }
 
-  [[nodiscard]] Job* SetInline(Job& waiter) noexcept {
-    return SetCallback(waiter) ? nullptr : &waiter;
-  }
-
   [[nodiscard]] Job* SetResult() noexcept {
     return BaseCore::SetResultImpl();
   }
