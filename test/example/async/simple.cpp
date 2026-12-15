@@ -110,29 +110,29 @@ TEST(Example, Pipeline) {
 
 class CalculatorService {
  public:
-  explicit CalculatorService(yaclib::IExecutorPtr e) : e_(e) {
+  explicit CalculatorService(yaclib::IExecutor& e) : e_(e) {
   }
 
   yaclib::FutureOn<int> Increment(int value) {
-    return yaclib::Run(*e_, [value]() {
+    return yaclib::Run(e_, [value]() {
       return value + 1;
     });
   }
 
   yaclib::FutureOn<int> Double(int value) {
-    return yaclib::Run(*e_, [value]() {
+    return yaclib::Run(e_, [value]() {
       return value * 2;
     });
   }
 
  private:
-  yaclib::IExecutorPtr e_;
+  yaclib::IExecutor& e_;
 };
 
 TEST(Example, AsyncPipeline) {
   yaclib::FairThreadPool tp{4};
 
-  CalculatorService calculator(&tp);
+  CalculatorService calculator(tp);
 
   calculator.Increment(1)
     .Then([&](int r) {
@@ -175,7 +175,7 @@ TEST(Example, Race) {
 
 TEST(Example, StrandAsync) {
   yaclib::FairThreadPool tp{1};
-  auto strand = yaclib::MakeStrand(&tp);
+  yaclib::Strand strand{tp};
 
   auto first = []() {
     return 42;
@@ -190,7 +190,7 @@ TEST(Example, StrandAsync) {
   };
 
   yaclib::Run(tp, first)
-    .Then(*strand, second)  // Serialized
+    .Then(strand, second)  // Serialized
     .Then(tp, third)
     .Detach([](yaclib::Result<int> r) {
       std::cout << "Final result: " << std::move(r).Value() << std::endl;

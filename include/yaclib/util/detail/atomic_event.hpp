@@ -1,7 +1,6 @@
 #pragma once
 
 #include <yaclib/fwd.hpp>
-#include <yaclib/util/ref.hpp>
 
 #include <yaclib_std/atomic>
 

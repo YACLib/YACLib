@@ -70,7 +70,7 @@ struct MutexImpl {
     _receiver = static_cast<BaseCore*>(next.next);
     // curr._executor for next critical section
     // next._executor for current coroutine resume
-    curr._executor.Swap(next._executor);
+    std::swap(curr._executor, next._executor);
     curr._executor->Submit(curr);
     YACLIB_TRANSFER(HandleOf(next));
   }
@@ -89,7 +89,7 @@ struct MutexImpl {
       if (_receiver != nullptr) {
         _receiver = static_cast<BaseCore*>(next.next);
         // curr_executor for next critical section
-        next._executor = std::move(curr_executor);
+        next._executor = curr_executor;
         YACLIB_TRANSFER(HandleOf(next));
       }
     }

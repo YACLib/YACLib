@@ -91,10 +91,9 @@ class PromiseType final : public std::conditional_t<Shared, SharedCore<V, T>, Un
     return Handle::from_promise(static_cast<PromiseType&>(*self)).address();
   }
 
-  template <bool FromShared>
   static void* OnResult(Resumable* self, Resumable* from) {
     auto& promise = static_cast<PromiseType&>(*self);
-    static_cast<BaseCore&>(*from).template TransferExecutorTo<FromShared>(promise);
+    static_cast<BaseCore&>(*from).TransferExecutorTo(promise);
     promise.resume = &OnRun;
     return OnRun(self, from);
   }

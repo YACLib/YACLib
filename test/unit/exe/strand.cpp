@@ -5,15 +5,14 @@
 #include <yaclib/exe/submit.hpp>
 #include <yaclib/runtime/fair_thread_pool.hpp>
 #include <yaclib/util/detail/node.hpp>
-#include <yaclib/util/intrusive_ptr.hpp>
 
 #include <chrono>
 #include <cstddef>
+#include <deque>
 #include <ratio>
 #include <stdexcept>
 #include <thread>
 #include <type_traits>
-#include <vector>
 #include <yaclib_std/atomic>
 #include <yaclib_std/thread>
 
@@ -27,12 +26,12 @@ using namespace std::chrono_literals;
 
 TEST(ExecuteTask, Simple) {
   yaclib::FairThreadPool tp{4};
-  auto strand = MakeStrand(&tp);
-  EXPECT_EQ(strand->Tag(), yaclib::IExecutor::Type::Strand);
+  yaclib::Strand strand{tp};
+  EXPECT_EQ(strand.Tag(), yaclib::IExecutor::Type::Strand);
 
   bool done{false};
 
-  Submit(*strand, [&done] {
+  Submit(strand, [&done] {
     done = true;
   });
 
@@ -44,13 +43,13 @@ TEST(ExecuteTask, Simple) {
 
 TEST(Counter, Simple) {
   yaclib::FairThreadPool tp{13};
-  auto strand = MakeStrand(&tp);
+  yaclib::Strand strand{tp};
 
   std::size_t counter = 0;
   static const std::size_t kIncrements = 65536;
 
   for (std::size_t i = 0; i < kIncrements; ++i) {
-    Submit(*strand, [&counter] {
+    Submit(strand, [&counter] {
       ++counter;
     });
   }
@@ -63,13 +62,13 @@ TEST(Counter, Simple) {
 
 TEST(FIFO, Simple) {
   yaclib::FairThreadPool tp{13};
-  auto strand = MakeStrand(&tp);
+  yaclib::Strand strand{tp};
 
   std::size_t next_ticket = 0;
   static const std::size_t kTickets = 123456;
 
   for (std::size_t t = 0; t < kTickets; ++t) {
-    Submit(*strand, [&next_ticket, t] {
+    Submit(strand, [&next_ticket, t] {
       EXPECT_EQ(next_ticket, t);
       ++next_ticket;
     });
@@ -83,11 +82,11 @@ TEST(FIFO, Simple) {
 
 class Counter {
  public:
-  Counter(yaclib::IExecutorPtr e) : _strand{MakeStrand(e)} {
+  explicit Counter(yaclib::IExecutor& e) : _strand{e} {
   }
 
   void Increment() {
-    Submit(*_strand, [&] {
+    Submit(_strand, [&] {
       ++_value;
     });
   }
@@ -98,7 +97,7 @@ class Counter {
 
  private:
   std::size_t _value = 0;
-  yaclib::IExecutorPtr _strand;
+  yaclib::Strand _strand;
 };
 
 TEST(ConcurrentStrands, Simple) {
@@ -106,10 +105,9 @@ TEST(ConcurrentStrands, Simple) {
 
   static const std::size_t kStrands = 50;
 
-  std::vector<Counter> counters;
-  counters.reserve(kStrands);
+  std::deque<Counter> counters;
   for (std::size_t i = 0; i < kStrands; ++i) {
-    counters.emplace_back(&tp);
+    counters.emplace_back(tp);
   }
 
   static const std::size_t kBatchSize = 25;
@@ -138,13 +136,13 @@ TEST(Batching, Simple) {
     yaclib_std::this_thread::sleep_for(1s);
   });
 
-  auto strand = MakeStrand(&tp);
+  yaclib::Strand strand{tp};
 
   static const std::size_t kStrandTasks = 100;
 
   std::size_t completed = 0;
   for (std::size_t i = 0; i < kStrandTasks; ++i) {
-    Submit(*strand, [&completed] {
+    Submit(strand, [&completed] {
       ++completed;
     });
   }
@@ -158,10 +156,12 @@ TEST(Batching, Simple) {
 TEST(StrandOverStrand, Simple) {
   yaclib::FairThreadPool tp{4};
 
-  auto strand = MakeStrand(MakeStrand(MakeStrand(&tp)));
+  yaclib::Strand inner{tp};
+  yaclib::Strand middle{static_cast<yaclib::IExecutor&>(inner)};
+  yaclib::Strand strand{static_cast<yaclib::IExecutor&>(middle)};
 
   bool done = false;
-  Submit(*strand, [&done] {
+  Submit(strand, [&done] {
     done = true;
   });
 
@@ -198,7 +198,7 @@ class LifoManualExecutor final : public yaclib::IExecutor {
 
 TEST(Stack, Simple) {
   LifoManualExecutor lifo;
-  yaclib::Strand strand{&lifo};
+  yaclib::Strand strand{lifo};
 
   int steps = 0;
 
@@ -225,8 +225,8 @@ TEST(KeepStrongRef, Simple) {
   });
 
   bool done = false;
-  auto strand = MakeStrand(&tp);
-  Submit(*strand, [&done] {
+  yaclib::Strand strand{tp};
+  Submit(strand, [&done] {
     done = true;
   });
 
@@ -238,7 +238,7 @@ TEST(KeepStrongRef, Simple) {
 TEST(DoNotOccupyThread, Simple) {
   yaclib::FairThreadPool tp{1};
 
-  auto strand = MakeStrand(&tp);
+  yaclib::Strand strand{tp};
 
   Submit(tp, [] {
     // bubble
@@ -254,7 +254,7 @@ TEST(DoNotOccupyThread, Simple) {
   };
 
   for (std::size_t i = 0; i < 100; ++i) {
-    Submit(*strand, step);
+    Submit(strand, step);
   }
 
   Submit(tp, [&stop] {
@@ -262,7 +262,7 @@ TEST(DoNotOccupyThread, Simple) {
   });
 
   while (!stop.load()) {
-    Submit(*strand, step);
+    Submit(strand, step);
     yaclib_std::this_thread::sleep_for(kStepPause);
   }
 
@@ -272,7 +272,7 @@ TEST(DoNotOccupyThread, Simple) {
 
 TEST(Exceptions, Simple) {
   yaclib::FairThreadPool tp{1};
-  auto strand = MakeStrand(&tp);
+  yaclib::Strand strand{tp};
 
   Submit(tp, [] {
     yaclib_std::this_thread::sleep_for(1s);
@@ -280,10 +280,10 @@ TEST(Exceptions, Simple) {
 
   bool done = false;
 
-  Submit(*strand, [] {
+  Submit(strand, [] {
     throw std::runtime_error("You shall not pass!");
   });
-  Submit(*strand, [&done] {
+  Submit(strand, [&done] {
     done = true;
   });
 
@@ -294,16 +294,16 @@ TEST(Exceptions, Simple) {
 
 TEST(NonBlockingExecute, Simple) {
   yaclib::FairThreadPool tp{1};
-  auto strand = MakeStrand(&tp);
+  yaclib::Strand strand{tp};
 
-  Submit(*strand, [] {
+  Submit(strand, [] {
     yaclib_std::this_thread::sleep_for(2s);
   });
 
   yaclib_std::this_thread::sleep_for(500ms);
 
   test::util::StopWatch<> stop_watch;
-  Submit(*strand, [] {
+  Submit(strand, [] {
   });
   EXPECT_LE(stop_watch.Elapsed(), 100ms);
 
@@ -313,15 +313,15 @@ TEST(NonBlockingExecute, Simple) {
 
 TEST(DoNotBlockThreadPool, Simple) {
   yaclib::FairThreadPool tp{2};
-  auto strand = MakeStrand(&tp);
+  yaclib::Strand strand{tp};
 
-  Submit(*strand, [] {
+  Submit(strand, [] {
     yaclib_std::this_thread::sleep_for(100ms * YACLIB_CI_SLOWDOWN);
   });
 
   yaclib_std::this_thread::sleep_for(10ms * YACLIB_CI_SLOWDOWN);
 
-  Submit(*strand, [] {
+  Submit(strand, [] {
     yaclib_std::this_thread::sleep_for(100ms * YACLIB_CI_SLOWDOWN);
   });
 
@@ -340,17 +340,17 @@ TEST(DoNotBlockThreadPool, Simple) {
 
 TEST(MemoryLeak, Simple) {
   yaclib::FairThreadPool tp{1};
-  auto strand = MakeStrand(&tp);
-  EXPECT_TRUE(strand->Alive());
+  yaclib::Strand strand{tp};
+  EXPECT_TRUE(strand.Alive());
 
   Submit(tp, [] {
     yaclib_std::this_thread::sleep_for(1s);
   });
-  Submit(*strand, [] {
+  Submit(strand, [] {
   });
 
   tp.HardStop();
-  EXPECT_FALSE(strand->Alive());
+  EXPECT_FALSE(strand.Alive());
   tp.Wait();
 }
 

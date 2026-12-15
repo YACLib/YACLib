@@ -34,10 +34,10 @@ class [[nodiscard]] CoreAwaiter final {
     auto& promise = handle.promise();
     auto& core = *_core;
     if constexpr (Lazy) {
-      promise.resume = &Promise::template OnResult<false>;
+      promise.resume = &Promise::OnResult;
       UniqueHandle{core}.StoreCallback(promise);
       auto& head = *MoveToCaller(&core);
-      promise.template TransferExecutorTo<false>(head);
+      promise.TransferExecutorTo(head);
       auto* next = Run(&head, nullptr);
 #if YACLIB_SYMMETRIC_TRANSFER != 0
       return Transfer(next);
@@ -45,7 +45,7 @@ class [[nodiscard]] CoreAwaiter final {
       Continue(next);
 #endif
     } else {
-      promise.resume = &Promise::template OnResult<Shared>;
+      promise.resume = &Promise::OnResult;
       if (std::conditional_t<Shared, SharedHandle, UniqueHandle>{core}.SetCallback(promise)) {
         return true;
       }
@@ -119,7 +119,7 @@ class AwaitEvent : public Resumable, public AtomicCounter<NopeBase, NopeDeleter>
       promise._executor->Submit(promise);
       return nullptr;
     } else {
-      caller.TransferExecutorTo<Shared>(promise);
+      caller.TransferExecutorTo(promise);
       return &promise;
     }
   }

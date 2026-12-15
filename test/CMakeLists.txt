@@ -52,7 +52,6 @@ set(YACLIB_UNIT_SOURCES
     unit/util/intrusive_list
     unit/util/intrusive_ptr
     unit/util/result
-    unit/exe/task
     unit/async/task
     unit/async/make_task
     unit/async/make_future

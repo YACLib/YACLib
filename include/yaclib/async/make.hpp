@@ -3,7 +3,6 @@
 #include <yaclib/algo/detail/unique_core.hpp>
 #include <yaclib/async/future.hpp>
 #include <yaclib/fwd.hpp>
-#include <yaclib/util/helper.hpp>
 #include <yaclib/util/result.hpp>
 #include <yaclib/util/type_traits.hpp>
 

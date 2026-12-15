@@ -1,7 +1,5 @@
 #pragma once
 
-#include <yaclib/util/ref.hpp>
-
 #include <chrono>
 #include <yaclib_std/condition_variable>
 #include <yaclib_std/mutex>

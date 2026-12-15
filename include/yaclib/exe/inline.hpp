@@ -16,9 +16,9 @@ namespace yaclib {
  * auto task = [] {};
  *
  * // Without inline executor:
- * IExecutorPtr executor = nullptr;
+ * IExecutor* executor = nullptr;
  * if (...) {
- *   executor = MakeThreadPool(4);
+ *   executor = &thread_pool;
  * }
  * if (executor) {
  *   executor->Submit(task);
@@ -27,9 +27,9 @@ namespace yaclib {
  * }
  *
  * // With inline executor:
- * IExecutorPtr executor = &MakeInline();
+ * IExecutor* executor = &MakeInline();
  * if (...) {
- *   executor = MakeThreadPool(4);
+ *   executor = &thread_pool;
  * }
  * executor->Submit(task);
  * \endcode

@@ -648,21 +648,21 @@ TEST(Pipeline, Simple2) {
 
   auto [f, p] = yaclib::MakeContract<std::string>();
 
-  auto make_stage = [](int index, yaclib::IExecutorPtr current_executor) {
-    return [index, current_executor](std::string path) {
-      // EXPECT_EQ(&yaclib::CurrentThreadPool(), current_executor);
+  auto make_stage = [](int index, yaclib::IExecutor& current_executor) {
+    return [index, &current_executor](std::string path) {
+      // EXPECT_EQ(&yaclib::CurrentThreadPool(), &current_executor);
       std::cout << "At stage " << index << std::endl;
       return path + "->" + std::to_string(index);
     };
   };
 
   auto almost_there =
-    std::move(f).Then(tp1, make_stage(1, &tp1)).Then(make_stage(2, &tp1)).Then(tp2, make_stage(3, &tp2));
+    std::move(f).Then(tp1, make_stage(1, tp1)).Then(make_stage(2, tp1)).Then(tp2, make_stage(3, tp2));
 
   std::move(p).Set("start");
   yaclib_std::this_thread::sleep_for(100ms);
 
-  auto finally = std::move(almost_there).Then(make_stage(4, &tp2)).Then(tp1, make_stage(5, &tp1));
+  auto finally = std::move(almost_there).Then(make_stage(4, tp2)).Then(tp1, make_stage(5, tp1));
 
   EXPECT_EQ(std::move(finally).Get().Ok(), "start->1->2->3->4->5");
   tp1.Stop();

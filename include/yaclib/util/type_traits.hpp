@@ -69,15 +69,6 @@ using async_value_t = typename detail::AsyncTypes<T>::Value;  // NOLINT
 template <typename T>
 using async_trait_t = typename detail::AsyncTypes<T>::Trait;  // NOLINT
 
-template <bool Condition, typename T>
-decltype(auto) move_if(T&& arg) noexcept {  // NOLINT
-  if constexpr (Condition) {
-    return std::move(std::forward<T>(arg));
-  } else {
-    return std::forward<T>(arg);
-  }
-}
-
 template <typename T, typename... List>
 inline constexpr auto kCount = (std::size_t{std::is_same_v<T, List> ? 1 : 0} + ...);
 

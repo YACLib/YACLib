@@ -1,6 +1,7 @@
 #pragma once
 
 #include <yaclib/algo/detail/result_core.hpp>
+#include <yaclib/util/intrusive_ptr.hpp>
 
 namespace yaclib::detail {
 

@@ -114,12 +114,12 @@ TEST(On, LockWithStrand) {
   const std::size_t kThreads = std::max(3U, yaclib_std::thread::hardware_concurrency() / 2) - 1;
 
   yaclib::FairThreadPool tp{kThreads};
-  auto strand = yaclib::MakeStrand(&tp);
+  yaclib::Strand strand{tp};
 
   std::size_t sum = 0;
   yaclib_std::atomic_bool end = true;
-  auto inc = [&, mutex = strand](yaclib::IExecutor& thread) -> yaclib::Future<> {
-    co_await On(*mutex);  // lock
+  auto inc = [&](yaclib::IExecutor& thread) -> yaclib::Future<> {
+    co_await On(strand);  // lock
     end.store(true, std::memory_order_release);
     ++sum;
     co_await On(thread);  //  unlock

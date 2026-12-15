@@ -3,7 +3,6 @@
 #include <yaclib/algo/detail/wake.hpp>
 #include <yaclib/exe/executor.hpp>
 #include <yaclib/exe/inline.hpp>
-#include <yaclib/util/type_traits.hpp>
 
 #include <limits>
 #include <yaclib_std/atomic>
@@ -36,13 +35,12 @@ class BaseCore : public Job {
   template <DestroyFn Delete>
   static constexpr DestroyFn kRelease = Delete;
 
-  template <bool Shared>
-  void TransferExecutorTo(BaseCore& to) noexcept {
+  void TransferExecutorTo(BaseCore& to) const noexcept {
     YACLIB_ASSERT(_executor != nullptr);
-    to._executor = move_if<!Shared>(_executor);
+    to._executor = _executor;
   }
 
-  IExecutorPtr _executor{NoRefTag{}, &MakeInline()};
+  IExecutor* _executor = &MakeInline();
 
  protected:
   BaseCore(State state, ResumeFn resume, DestroyFn destroy) noexcept : Job{resume, destroy}, _callback{state} {

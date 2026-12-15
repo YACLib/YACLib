@@ -54,6 +54,4 @@ class FairThreadPool : public IExecutor {
   std::uint64_t _jobs_count;
 };
 
-IntrusivePtr<FairThreadPool> MakeFairThreadPool(std::uint64_t threads = yaclib_std::thread::hardware_concurrency());
-
 }  // namespace yaclib
