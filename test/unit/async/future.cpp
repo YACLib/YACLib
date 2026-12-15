@@ -656,8 +656,7 @@ TEST(Pipeline, Simple2) {
     };
   };
 
-  auto almost_there =
-    std::move(f).Then(tp1, make_stage(1, tp1)).Then(make_stage(2, tp1)).Then(tp2, make_stage(3, tp2));
+  auto almost_there = std::move(f).Then(tp1, make_stage(1, tp1)).Then(make_stage(2, tp1)).Then(tp2, make_stage(3, tp2));
 
   std::move(p).Set("start");
   yaclib_std::this_thread::sleep_for(100ms);
@@ -685,6 +684,21 @@ TEST(Simple, MakePromiseContract) {
   std::ignore = manual.Drain();
   ASSERT_TRUE(g.Ready());
   EXPECT_EQ(4, std::move(g).Get().Ok());
+}
+
+TEST(Simple, UnwrappedTaskKeepsExecutor) {
+  yaclib::ManualExecutor e;
+  yaclib::ManualExecutor other;
+  auto f = yaclib::Run(e, [&] {
+             return yaclib::Schedule(other, [] {
+               return 1;
+             });
+           }).Then([](int value) {
+    return value + 1;
+  });
+  EXPECT_EQ(e.Drain(), std::size_t{2});
+  EXPECT_EQ(other.Drain(), std::size_t{0});
+  EXPECT_EQ(std::move(f).Get().Ok(), 2);
 }
 
 TYPED_TEST(AsyncSuite, ExceptionCallbackReturningValue) {

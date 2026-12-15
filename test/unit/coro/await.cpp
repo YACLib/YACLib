@@ -193,6 +193,51 @@ TEST(SharedFuture, AwaitManyContinuesOnLastSharedExecutor) {
   EXPECT_EQ(std::move(then).Get().Ok(), 2);
 }
 
+TEST(Future, AwaitKeepsFutureExecutor) {
+  yaclib::ManualExecutor e;
+  yaclib::ManualExecutor own;
+  auto [f, p] = yaclib::MakeContractOn<int>(e);
+  auto coro = [](yaclib::ManualExecutor& own, yaclib::FutureOn<int>& future) -> yaclib::Future<int> {
+    co_await yaclib::On(own);
+    co_await yaclib::Await(future);
+    co_return co_await std::move(future).Then([](int value) {
+      return value + 1;
+    });
+  };
+  auto result = coro(own, f);
+  EXPECT_EQ(own.Drain(), std::size_t{1});
+  std::move(p).Set(1);
+  EXPECT_FALSE(result.Ready());
+  EXPECT_EQ(own.Drain(), std::size_t{0});
+  EXPECT_EQ(e.Drain(), std::size_t{1});
+  EXPECT_EQ(std::move(result).Get().Ok(), 2);
+}
+
+TEST(Future, AwaitManyKeepsFutureExecutors) {
+  yaclib::ManualExecutor e1;
+  yaclib::ManualExecutor e2;
+  yaclib::ManualExecutor own;
+  auto [f1, p1] = yaclib::MakeContractOn<int>(e1);
+  auto [f2, p2] = yaclib::MakeContractOn<int>(e2);
+  auto coro = [](yaclib::ManualExecutor& own, yaclib::FutureOn<int>& f1,
+                 yaclib::FutureOn<int>& f2) -> yaclib::Future<int> {
+    co_await yaclib::On(own);
+    co_await yaclib::Await(f1, f2);
+    co_return co_await std::move(f2).Then([](int value) {
+      return value + 1;
+    });
+  };
+  auto result = coro(own, f1, f2);
+  EXPECT_EQ(own.Drain(), std::size_t{1});
+  std::move(p1).Set(1);
+  std::move(p2).Set(2);
+  EXPECT_FALSE(result.Ready());
+  EXPECT_EQ(own.Drain(), std::size_t{0});
+  EXPECT_EQ(e1.Drain(), std::size_t{0});
+  EXPECT_EQ(e2.Drain(), std::size_t{1});
+  EXPECT_EQ(std::move(result).Get().Ok(), 3);
+}
+
 TEST(SharedFuture, ThenWhileAwaitingCoroutineResumes) {
   yaclib::ManualExecutor m;
   auto [sf, sp] = yaclib::MakeSharedContractOn<int>(yaclib::MakeInline());
