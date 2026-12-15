@@ -146,8 +146,9 @@ class YACLIB_TRIVIAL_ABI FutureBase {
    */
   void Detach() && noexcept {
     auto* core = _core.Release();
-    // TODO(MBkkt) if use SetCallback it will single virtual call instead of two
-    core->CallInline(detail::MakeDrop());
+    if (!core->SetCallback(detail::MakeDrop())) {
+      core->DecRef();
+    }
   }
 
   /**

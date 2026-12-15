@@ -2,65 +2,39 @@
 
 #include <yaclib/algo/detail/result_core.hpp>
 
-#include <type_traits>
-
 namespace yaclib::detail {
 
 template <typename V, typename T>
 class UniqueCore : public ResultCore<V, T> {
-  using ResultCore<V, T>::ResultCore;
-
  public:
   using Result = typename ResultCore<V, T>::Result;
 
-  [[nodiscard]] InlineCore* Here(InlineCore& caller) noexcept override {
-    return ResultCore<V, T>::template Impl<false, false>(caller);
-  }
-  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept override {
-    return ResultCore<V, T>::template Impl<false, false>(caller);
+  using ResultCore<V, T>::ResultCore;
+
+  UniqueCore() noexcept : ResultCore<V, T>{&Unreachable, &BaseCore::Free<UniqueCore>} {
   }
 
-#if YACLIB_SYMMETRIC_TRANSFER != 0
-  [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& caller) noexcept override {
-    return ResultCore<V, T>::template Impl<true, false>(caller);
-  }
-#endif
-
-  Result Retire() final {
-    if constexpr (std::is_move_constructible_v<wrap_void_t<V>>) {
-      auto result = std::move(this->Get());
-      this->DecRef();
-      return result;
-    } else {
-      YACLIB_PURE_VIRTUAL();
-      return {};
-    }
+  template <typename... Args>
+  explicit UniqueCore(std::in_place_t, Args&&... args)
+    : ResultCore<V, T>{&Unreachable, &BaseCore::Free<UniqueCore>, std::in_place, std::forward<Args>(args)...} {
   }
 
-  void StoreCallback(InlineCore& callback) noexcept {
-    BaseCore::StoreCallbackImpl(callback);
+  Result Retire() {
+    auto result = std::move(this->Get());
+    this->DecRef();
+    return result;
   }
 
-  [[nodiscard]] bool SetCallback(InlineCore& callback) noexcept {
-    return BaseCore::SetCallbackImpl<false>(callback);
+  void StoreCallback(Resumable& waiter) noexcept {
+    BaseCore::StoreCallbackImpl(waiter);
   }
 
-  // Sometimes we know it will be last callback in cycle, so we want call it right now, instead of SetInline
-  void CallInline(InlineCore& callback) noexcept {
-    if (!SetCallback(callback)) {
-      [[maybe_unused]] auto* next = callback.Here(*this);
-      YACLIB_ASSERT(next == nullptr);
-    }
+  [[nodiscard]] bool SetCallback(Resumable& waiter) noexcept {
+    return BaseCore::SetCallbackImpl<false>(waiter);
   }
 
-  template <bool SymmetricTransfer>
-  [[nodiscard]] Transfer<SymmetricTransfer> SetInline(InlineCore& callback) noexcept {
-    return BaseCore::SetInlineImpl<SymmetricTransfer, false>(callback);
-  }
-
-  template <bool SymmetricTransfer>
-  [[nodiscard]] Transfer<SymmetricTransfer> SetResult() noexcept {
-    return BaseCore::SetResultImpl<SymmetricTransfer, false>();
+  [[nodiscard]] Resumable* SetResult() noexcept {
+    return BaseCore::SetResultImpl();
   }
 };
 

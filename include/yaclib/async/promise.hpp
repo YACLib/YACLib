@@ -32,7 +32,7 @@ class YACLIB_TRIVIAL_ABI Promise final {
    */
   ~Promise() noexcept {
     if (Valid()) {
-      std::move(*this).Set(StopTag{});
+      SetStop();
     }
   }
 
@@ -60,7 +60,9 @@ class YACLIB_TRIVIAL_ABI Promise final {
       _core->Store(std::forward<Args>(args)...);
     }
     auto* core = _core.Release();
-    detail::Loop(core, core->template SetResult<false>());
+    if (auto* waiter = core->SetResult()) {
+      detail::Wake(waiter, core);
+    }
   }
 
   /**
@@ -74,6 +76,10 @@ class YACLIB_TRIVIAL_ABI Promise final {
   }
 
  private:
+  YACLIB_NOINLINE void SetStop() noexcept {
+    std::move(*this).Set(StopTag{});
+  }
+
   detail::UniqueCorePtr<V, T> _core;
 };
 

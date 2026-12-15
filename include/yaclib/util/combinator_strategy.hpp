@@ -3,7 +3,20 @@
 #include <yaclib/async/promise.hpp>
 #include <yaclib/util/fail_policy.hpp>
 
+#include <yaclib_std/atomic>
+
 namespace yaclib {
+namespace detail {
+
+[[nodiscard]] inline bool TryClaim(yaclib_std::atomic_bool& claimed) noexcept {
+  auto first = !claimed.load(std::memory_order_relaxed);
+  if (first) {
+    first = !claimed.exchange(true, std::memory_order_acq_rel);
+  }
+  return first;
+}
+
+}  // namespace detail
 
 // Every combinator strategy shall be parametrized with the following template arguments
 // template <FailPolicy F, typename OutputValue, typename OutputError, typename InputCore>

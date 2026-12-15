@@ -2,7 +2,6 @@
 #include <util/error_code.hpp>
 #include <util/error_suite.hpp>
 
-#include <yaclib/algo/detail/inline_core.hpp>
 #include <yaclib/algo/detail/result_core.hpp>
 #include <yaclib/async/contract.hpp>
 #include <yaclib/async/future.hpp>
@@ -861,6 +860,18 @@ TYPED_TEST(AsyncSuite, InvokePromiseDrop) {
     std::move(p).Set(1);
   });
   EXPECT_THROW(std::ignore = std::move(f).Get().Ok(), yaclib::StopException);
+}
+
+TYPED_TEST(AsyncSuite, InvokePromiseDropThen) {
+  bool called = false;
+  auto f = INVOKE_V(int, yaclib::MakeInline(yaclib::StopTag{}), [](PROMISE_T(int) && p) {
+             std::move(p).Set(1);
+           }).Then([&](yaclib::Result<int> r) {
+    called = true;
+    return std::move(r).Ok();
+  });
+  EXPECT_THROW(std::ignore = std::move(f).Get().Ok(), yaclib::StopException);
+  EXPECT_TRUE(called);
 }
 
 TYPED_TEST(AsyncSuite, InvokePromiseSetAfterCall) {

@@ -25,17 +25,31 @@ class PromiseCore : public std::conditional_t<Shared, SharedCore<V, T>, UniqueCo
  public:
   using Base = std::conditional_t<Shared, SharedCore<V, T>, UniqueCore<V, T>>;
 
-  explicit PromiseCore(Func&& f) : F{std::forward<Func>(f)} {
+  explicit PromiseCore(Func&& f) : Base{&OnRun, &OnDrop}, F{std::forward<Func>(f)} {
   }
 
  private:
-  void Call() noexcept final {
-    PromiseT promise{CorePtrT{NoRefTag{}, this}};
+  static constexpr Job::DestroyFn kRelease = Base::template kRelease<&BaseCore::Free<PromiseCore>>;
+
+  static void OnDrop(Job* self) noexcept {
+    auto& core = static_cast<PromiseCore&>(*self);
+    core.destroy = kRelease;
+    core.Destroy();
+    core.Store(StopTag{});
+    if (auto* waiter = core.SetResult()) {
+      Wake(waiter, self);
+    }
+  }
+
+  static void* OnRun(Resumable* self, Resumable* /*from*/) {
+    auto& core = static_cast<PromiseCore&>(*self);
+    core.destroy = kRelease;
+    PromiseT promise{CorePtrT{NoRefTag{}, &core}};
     try {
       // We need to move func with capture on stack, because promise can be Set before func return
       static_assert(std::is_nothrow_move_constructible_v<Storage>);
-      auto func = std::move(this->_func.storage);
-      this->Destroy();
+      auto func = std::move(core._func.storage);
+      core.Destroy();
       std::forward<Invoke>(func)(std::move(promise));
     } catch (...) {
       if (promise.Valid()) {
@@ -45,12 +59,7 @@ class PromiseCore : public std::conditional_t<Shared, SharedCore<V, T>, UniqueCo
         YACLIB_WARN(true, "Your exception will be ignored, you probably move promise too early");
       }
     }
-  }
-
-  void Drop() noexcept final {
-    this->Destroy();
-    this->Store(StopTag{});
-    Loop(this, this->template SetResult<false>());
+    return nullptr;
   }
 };
 
@@ -59,10 +68,8 @@ YACLIB_INLINE auto* MakeRunCore(Func&& f) {
   if constexpr (std::is_same_v<V, Unit>) {
     constexpr auto CoreT = CoreType::Run | CoreType::Call | (Shared ? CoreType::ToShared : CoreType::ToUnique);
     return MakeCore<CoreT, void, T>(std::forward<Func>(f));
-  } else if constexpr (Shared) {
-    return MakeShared<PromiseCore<V, T, Func&&, true>>(kSharedRefWithFuture, std::forward<Func>(f)).Release();
   } else {
-    return MakeUnique<PromiseCore<V, T, Func&&, false>>(std::forward<Func>(f)).Release();
+    return new PromiseCore<V, T, Func&&, Shared>{std::forward<Func>(f)};
   }
 }
 

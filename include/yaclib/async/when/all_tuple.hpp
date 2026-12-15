@@ -53,7 +53,7 @@ struct AllTuple<FailPolicy::FirstFail, OutputValue, Trait, InputCore> {
   void Consume(R&& result) {
     if (Trait::Ok(result)) {
       std::get<Index>(_tuple) = Trait::GetValue(std::forward<R>(result));
-    } else if (!_done.load(std::memory_order_relaxed) && !_done.exchange(true, std::memory_order_acq_rel)) {
+    } else if (yaclib::detail::TryClaim(_done)) {
       std::move(_p).Set(Trait::GetError(std::forward<R>(result)));
     }
     // An error that lost the _done race is dropped, the promise is already set

@@ -1,11 +1,10 @@
 #pragma once
 
-#include <yaclib/algo/detail/base_core.hpp>
 #include <yaclib/exe/executor.hpp>
+#include <yaclib/exe/job.hpp>
+#include <yaclib/util/detail/atomic_counter.hpp>
 #include <yaclib/util/detail/default_event.hpp>
 #include <yaclib/util/detail/mutex_event.hpp>
-#include <yaclib/util/helper.hpp>
-#include <yaclib/util/ref.hpp>
 
 #if YACLIB_CORO != 0
 #  include <yaclib/coro/coro.hpp>
@@ -29,7 +28,7 @@ class OneShotEvent {
    * But only if TryAdd return true.
    * It can return false if on Event already was called Set
    */
-  bool TryAdd(Job& job) noexcept;
+  bool TryAdd(detail::Resumable& job) noexcept;
 
   /**
    * was or not Set
@@ -73,20 +72,6 @@ class OneShotEvent {
     OneShotEvent& _event;
   };
 
-  struct ExtendedAwaiter : Job, BaseAwaiter {
-    using BaseAwaiter::BaseAwaiter;
-
-   protected:
-    void Call() noexcept final {
-      _core->_executor->Submit(*_core);
-    }
-
-    union {
-      IExecutor* _executor;
-      detail::BaseCore* _core;
-    };
-  };
-
   class [[nodiscard]] InlineAwaiter final : public BaseAwaiter {
    public:
     using BaseAwaiter::BaseAwaiter;
@@ -101,9 +86,9 @@ class OneShotEvent {
     }
   };
 
-  class [[nodiscard]] StickyAwaiter final : public ExtendedAwaiter {
+  class [[nodiscard]] StickyAwaiter final : public BaseAwaiter {
    public:
-    using ExtendedAwaiter::ExtendedAwaiter;
+    using BaseAwaiter::BaseAwaiter;
 
     YACLIB_INLINE bool await_ready() const noexcept {
       return _event.Ready();
@@ -111,15 +96,19 @@ class OneShotEvent {
 
     template <typename Promise>
     YACLIB_INLINE bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-      _core = &handle.promise();
-      return _event.TryAdd(*this);
+      auto& promise = handle.promise();
+      promise.resume = &Promise::template OnSubmit<IExecutor>;
+      if (_event.TryAdd(promise)) {
+        return true;
+      }
+      promise.resume = &Promise::OnRun;
+      return false;
     }
   };
 
-  class [[nodiscard]] OnAwaiter final : public ExtendedAwaiter {
+  class [[nodiscard]] OnAwaiter final : public BaseAwaiter {
    public:
-    explicit OnAwaiter(OneShotEvent& event, IExecutor& executor) noexcept : ExtendedAwaiter{event} {
-      _executor = &executor;
+    explicit OnAwaiter(OneShotEvent& event, IExecutor& executor) noexcept : BaseAwaiter{event}, _executor{executor} {
     }
 
     constexpr bool await_ready() const noexcept {
@@ -128,13 +117,17 @@ class OneShotEvent {
 
     template <typename Promise>
     YACLIB_INLINE void await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-      auto& core = handle.promise();
-      core._executor = _executor;
-      _core = &core;
-      if (!_event.TryAdd(*this)) {
-        Call();
+      auto& promise = handle.promise();
+      promise._executor = &_executor;
+      promise.resume = &Promise::template OnSubmit<IExecutor>;
+      if (!_event.TryAdd(promise)) {
+        promise.resume = &Promise::OnRun;
+        _executor.Submit(promise);
       }
     }
+
+   private:
+    IExecutor& _executor;
   };
 
  public:
@@ -209,32 +202,49 @@ class OneShotEvent {
    * _event.Set();
    * // code like OneShotEvent::Wait() but with our own _waiter
    */
-  struct Waiter : Job, detail::DefaultEvent {
-    void Call() noexcept final {
-      Set();
+  struct Waiter : detail::Resumable, detail::DefaultEvent {
+    Waiter() noexcept : Resumable{&OnSet} {
+    }
+
+   private:
+    static void* OnSet(Resumable* self, Resumable* /*from*/) {
+      static_cast<Waiter&>(*self).Set();
+      return nullptr;
     }
   };
 
   /**
    * Public only because Waiter is public
    */
-  struct TimedWaiter : Job, detail::MutexEvent {
-    void Call() noexcept final {
+  struct TimedWaiter : detail::Resumable, detail::MutexEvent {
+    TimedWaiter() noexcept : Resumable{&OnSet} {
+    }
+
+    void DecRef() noexcept {
+      static_cast<detail::AtomicCounter<TimedWaiter>&>(*this).Sub(1);
+    }
+
+   private:
+    static void* OnSet(Resumable* self, Resumable* /*from*/) {
+      auto& waiter = static_cast<TimedWaiter&>(*self);
       // TODO(MBkkt) Possible optimization: call Set() only if ref count != 1?
-      Set();
-      DecRef();
+      waiter.Set();
+      waiter.DecRef();
+      return nullptr;
     }
   };
 
  private:
   template <typename Timeout>
   bool TimedWait(const Timeout& timeout) {
-    auto waiter = MakeShared<TimedWaiter>(2);
+    auto* waiter = new detail::AtomicCounter<TimedWaiter>{2};
     if (TryAdd(*waiter)) {
       auto token = waiter->Make();
-      return waiter->Wait(token, timeout);
+      const bool ready = waiter->Wait(token, timeout);
+      waiter->DecRef();
+      return ready;
     }
-    delete waiter.Release();
+    delete waiter;
     return true;
   }
 

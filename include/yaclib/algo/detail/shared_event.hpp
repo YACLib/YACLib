@@ -1,46 +1,32 @@
 #pragma once
 
 #include <yaclib/algo/detail/base_core.hpp>
-#include <yaclib/algo/detail/inline_core.hpp>
-
-#if YACLIB_CORO != 0
-#  include <yaclib/coro/coro.hpp>
-#endif
 
 #include <array>
+#include <tuple>
 #include <vector>
 
 namespace yaclib::detail {
 
 // Used to wait on multiple shared futures
 // because shared cores enqueue callbacks intrusively
-// so we need many inline cores (many .next pointers)
-// This callback just dispatches to the Event's CallCallback
+// so we need many waiters (many .next pointers)
+// This callback just dispatches to the Event
 template <typename Event>
-struct EventHelperCallback final : InlineCore {
-  // Default ctor needed for use inside std::array
-  EventHelperCallback() = default;
-  EventHelperCallback(Event* event) : event{event} {
+struct EventHelperCallback final : Resumable {
+  EventHelperCallback(Event* event = nullptr) noexcept : Resumable{&OnResult}, event{event} {
   }
-
-  [[nodiscard]] InlineCore* Here(InlineCore&) noexcept final {
-    YACLIB_PURE_VIRTUAL();
-    return nullptr;
-  }
-  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept final {
-    return event->GetCall().HereShared(caller);
-  }
-
-  // TODO(ocelaiwo): For now shared futures never do symmetric transfer
-  // It is possile to do so if the last callback is to destroy the shared core
-#if YACLIB_SYMMETRIC_TRANSFER != 0
-  [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore&) noexcept final {
-    YACLIB_PURE_VIRTUAL();
-    return {};
-  }
-#endif
 
   Event* event;
+
+ private:
+  static void* OnResult(Resumable* self, Resumable* from) {
+    auto* next = static_cast<EventHelperCallback&>(*self).event->template Done<true>(static_cast<BaseCore&>(*from));
+    if (next != nullptr) {
+      YACLIB_WAKE(next, self);
+    }
+    return nullptr;
+  }
 };
 
 template <typename Event, std::size_t SharedCount>
@@ -70,13 +56,13 @@ void SetCallbacksStatic(Event& event, Handles... handles) {
   const auto wait_count = [&] {
     if constexpr (!Event::kShared) {
       auto setter = [&](auto handle) {
-        return handle.SetCallback(event);
+        return handle.SetCallback(event.GetCall());
       };
       return (... + static_cast<std::size_t>(setter(handles)));
     } else {
       auto setter = [&, callback_count = std::size_t{}](auto handle) mutable {
         if constexpr (std::is_same_v<decltype(handle), UniqueHandle>) {
-          return handle.SetCallback(event);
+          return handle.SetCallback(event.GetCall());
         } else {
           return handle.SetCallback(event.callbacks[callback_count++]);
         }
@@ -84,7 +70,6 @@ void SetCallbacksStatic(Event& event, Handles... handles) {
       return (... + static_cast<std::size_t>(setter(handles)));
     }
   }();
-
   event.count.fetch_sub(sizeof...(handles) - wait_count, std::memory_order_relaxed);
 }
 
@@ -94,7 +79,7 @@ void SetCallbacksDynamic(Event& event, It it, std::size_t count) {
   for (std::size_t i = 0; i != count; ++i) {
     YACLIB_ASSERT(it->Valid());
     if constexpr (std::is_same_v<decltype(it->GetHandle()), UniqueHandle>) {
-      wait_count += static_cast<std::size_t>(it->GetHandle().SetCallback(event));
+      wait_count += static_cast<std::size_t>(it->GetHandle().SetCallback(event.GetCall()));
     } else {
       wait_count += static_cast<std::size_t>(it->GetHandle().SetCallback(event.callbacks[i]));
     }

@@ -2,6 +2,7 @@
 #include <util/time.hpp>
 #include <util/when_suite.hpp>
 
+#include <yaclib/algo/one_shot_event.hpp>
 #include <yaclib/async/connect.hpp>
 #include <yaclib/async/contract.hpp>
 #include <yaclib/async/make.hpp>
@@ -144,6 +145,25 @@ TEST(SharedFuture, AwaitingCoroutinesContinueOnSharedExecutor) {
   EXPECT_EQ(std::move(fa).Get().Ok(), 1);
   EXPECT_EQ(std::move(fb).Get().Ok(), 1);
   EXPECT_EQ(std::move(then).Get().Ok(), 2);
+}
+
+TEST(Future, AwaitingCoroutineContinuesOnFutureExecutor) {
+  yaclib::ManualExecutor e;
+  yaclib::ManualExecutor own;
+  auto [f, p] = yaclib::MakeContractOn<int>(e);
+  auto coro = [](yaclib::ManualExecutor& own, yaclib::FutureOn<int> future) -> yaclib::Future<int> {
+    co_await yaclib::On(own);
+    auto value = co_await std::move(future);
+    co_await yaclib::kYield;
+    co_return value;
+  };
+  auto result = coro(own, std::move(f));
+  EXPECT_EQ(own.Drain(), std::size_t{1});
+  std::move(p).Set(1);
+  EXPECT_FALSE(result.Ready());
+  EXPECT_EQ(own.Drain(), std::size_t{0});
+  EXPECT_EQ(e.Drain(), std::size_t{1});
+  EXPECT_EQ(std::move(result).Get().Ok(), 1);
 }
 
 TEST(SharedFuture, AwaitManyContinuesOnLastSharedExecutor) {
@@ -338,6 +358,96 @@ TYPED_TEST(AsyncSuite, AwaitSingleNoSuspend) {
   }
   std::ignore = std::move(outer_future).Get();
   EXPECT_EQ(2, counter);
+}
+
+template <typename Awaiter>
+struct SuspendAfterReady {
+  bool await_ready() const noexcept {
+    return false;
+  }
+
+  template <typename Promise>
+  bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
+    return awaiter.await_suspend(handle);
+  }
+
+  void await_resume() const noexcept {
+  }
+
+  Awaiter& awaiter;
+};
+
+template <typename Awaiter>
+SuspendAfterReady(Awaiter&) -> SuspendAfterReady<Awaiter>;
+
+TYPED_TEST(AsyncSuite, AwaitSetBetweenReadyAndSuspend) {
+  auto coro = [&]() -> typename TestFixture::template AsyncT<int> {
+    auto [future, promise] = yaclib::MakeContract<int>();
+    auto awaiter = operator co_await(std::move(future));
+    EXPECT_FALSE(awaiter.await_ready());
+    std::move(promise).Set(1);
+    co_await SuspendAfterReady{awaiter};
+    co_await yaclib::kYield;
+    co_return awaiter.await_resume();
+  };
+  EXPECT_EQ(coro().Get().Ok(), 1);
+}
+
+TEST(Future, AwaitStickySetBetweenReadyAndSuspend) {
+  yaclib::ManualExecutor m;
+  auto coro = [&]() -> yaclib::Future<int> {
+    auto [future, promise] = yaclib::MakeContract<int>();
+    auto awaiter = yaclib::AwaitSticky(future);
+    EXPECT_FALSE(awaiter.await_ready());
+    std::move(promise).Set(1);
+    co_await SuspendAfterReady{awaiter};
+    co_await yaclib::On(m);
+    co_return std::move(future).Touch().Ok();
+  };
+  auto result = coro();
+  EXPECT_EQ(m.Drain(), std::size_t{1});
+  EXPECT_EQ(std::move(result).Get().Ok(), 1);
+}
+
+TEST(Future, AwaitOnReadySubmitsOnce) {
+  yaclib::ManualExecutor m;
+  auto coro = [&]() -> yaclib::Future<int> {
+    auto future = yaclib::MakeFuture(1);
+    co_await yaclib::AwaitOn(m, future);
+    co_return std::move(future).Touch().Ok();
+  };
+  auto result = coro();
+  EXPECT_EQ(m.Drain(), std::size_t{1});
+  EXPECT_EQ(std::move(result).Get().Ok(), 1);
+}
+
+TEST(OneShotEvent, AwaitOnSetSubmitsOnce) {
+  yaclib::ManualExecutor m;
+  yaclib::OneShotEvent event;
+  event.Set();
+  auto coro = [&]() -> yaclib::Future<int> {
+    co_await event.AwaitOn(m);
+    co_return 1;
+  };
+  auto result = coro();
+  EXPECT_EQ(m.Drain(), std::size_t{1});
+  EXPECT_EQ(std::move(result).Get().Ok(), 1);
+}
+
+TEST(OneShotEvent, AwaitStickySetBetweenReadyAndSuspend) {
+  yaclib::ManualExecutor m;
+  yaclib::OneShotEvent event;
+  auto coro = [&]() -> yaclib::Future<int> {
+    auto awaiter = event.AwaitSticky();
+    EXPECT_FALSE(awaiter.await_ready());
+    event.Set();
+    co_await SuspendAfterReady{awaiter};
+    co_await yaclib::On(m);
+    co_return 1;
+  };
+  auto result = coro();
+  EXPECT_EQ(m.Drain(), std::size_t{1});
+  EXPECT_EQ(std::move(result).Get().Ok(), 1);
 }
 
 TYPED_TEST(AsyncSuite, CheckCallback) {
@@ -1006,6 +1116,38 @@ static constexpr int kLazyCoroRecursion = kEagerRecursion;
 
 TEST(Recursion, LazyCoro) {
   EXPECT_EQ(recursiveLazyCoro(kLazyCoroRecursion).Get().Ok(), 42);
+}
+
+yaclib::Future<int> AwaitAndReturn(yaclib::Future<int> f) {
+  co_return co_await std::move(f);
+}
+
+static constexpr int kChainRecursion = 100'000;
+
+TEST(Recursion, ThenChainAfterCoro) {
+  auto [f, p] = yaclib::MakeContract<int>();
+  auto chain = AwaitAndReturn(std::move(f));
+  for (int i = 0; i != kChainRecursion; ++i) {
+    chain = std::move(chain).ThenInline([](int x) {
+      return x + 1;
+    });
+  }
+  std::move(p).Set(0);
+  EXPECT_EQ(std::move(chain).Get().Ok(), kChainRecursion);
+}
+
+yaclib::Task<int> AwaitLazyChain(int length) {
+  auto chain = yaclib::MakeTask(0);
+  for (int i = 0; i != length; ++i) {
+    chain = std::move(chain).ThenInline([](int x) {
+      return x + 1;
+    });
+  }
+  co_return co_await std::move(chain);
+}
+
+TEST(Recursion, AwaitLazyChain) {
+  EXPECT_EQ(AwaitLazyChain(kChainRecursion).Get().Ok(), kChainRecursion);
 }
 
 TEST(Recursion, EagerCoro) {

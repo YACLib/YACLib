@@ -287,5 +287,10 @@ TEST(MakeTask, ThrowingConstruction) {
   EXPECT_THROW(std::rethrow_exception(std::as_const(result).Error()), std::runtime_error);
 }
 
+TEST(MakeTask, ToFutureOnStoppedExecutor) {
+  auto future = yaclib::MakeTask(1).ToFuture(yaclib::MakeInline(yaclib::StopTag{}));
+  EXPECT_THROW(std::ignore = std::move(future).Get().Ok(), yaclib::StopException);
+}
+
 }  // namespace
 }  // namespace test

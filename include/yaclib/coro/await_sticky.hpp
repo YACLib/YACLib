@@ -10,7 +10,7 @@ namespace yaclib {
 template <typename Waited, typename = std::enable_if_t<is_waitable_v<Waited>>>
 YACLIB_INLINE auto AwaitSticky(Waited& waited) noexcept {
   YACLIB_ASSERT(waited.Valid());
-  return detail::AwaitAwaiter<typename Waited::Handle, true>{waited.GetHandle()};
+  return detail::StickyAwaiter<typename Waited::Handle>{waited.GetHandle()};
 }
 
 template <typename... Waited, typename = std::enable_if_t<(... && is_waitable_v<Waited>)>>

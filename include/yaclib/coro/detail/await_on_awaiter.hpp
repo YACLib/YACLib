@@ -6,64 +6,46 @@
 #include <yaclib/exe/executor.hpp>
 #include <yaclib/lazy/task.hpp>
 #include <yaclib/util/detail/atomic_counter.hpp>
-#include <yaclib/util/detail/unique_counter.hpp>
 #include <yaclib/util/type_traits.hpp>
 
 namespace yaclib::detail {
 
-template <bool Single>
-using AwaitOnCounterT =
-  std::conditional_t<Single, OneCounter<NopeBase, NopeDeleter>, AtomicCounter<NopeBase, NopeDeleter>>;
-
-template <bool Single, typename E>
-class AwaitOnEvent : public InlineCore, public AwaitOnCounterT<Single> {
+template <typename E>
+class AwaitOnEvent : public Resumable, public AtomicCounter<NopeBase, NopeDeleter> {
  public:
   static constexpr auto kShared = false;
 
-  AwaitOnEvent& GetCall() noexcept {
+  Resumable& GetCall() noexcept {
     return *this;
   }
 
-  explicit AwaitOnEvent(std::size_t n) noexcept : AwaitOnCounterT<Single>{n} {
+  explicit AwaitOnEvent(std::size_t n) noexcept : Resumable{&OnResult}, AtomicCounter<NopeBase, NopeDeleter>{n} {
   }
 
-  [[nodiscard]] InlineCore* Here(InlineCore& caller) noexcept final {
-    return Impl<false>(caller);
+  template <bool Shared>
+  [[nodiscard]] Resumable* Done(BaseCore& /*caller*/) noexcept {
+    if (this->SubEqual(1)) {
+      YACLIB_ASSERT(job != nullptr);
+      executor->Submit(*job);
+    }
+    return nullptr;
   }
-  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept final {
-    return Impl<false>(caller);
-  }
-
-#if YACLIB_SYMMETRIC_TRANSFER != 0
-  [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& caller) noexcept final {
-    return Impl<true>(caller);
-  }
-#endif
 
  protected:
   BaseCore* job{nullptr};
   E* executor{nullptr};
 
  private:
-  template <bool SymmetricTransfer>
-  [[nodiscard]] YACLIB_INLINE auto Impl(InlineCore& /*caller*/) noexcept {
-    if constexpr (Single) {
-      executor->Submit(*job);
-    } else {
-      if (this->SubEqual(1)) {
-        YACLIB_ASSERT(job != nullptr);
-        executor->Submit(*job);
-      }
-    }
-    return Noop<SymmetricTransfer>();
+  static void* OnResult(Resumable* self, Resumable* from) {
+    std::ignore = static_cast<AwaitOnEvent&>(*self).template Done<false>(static_cast<BaseCore&>(*from));
+    return nullptr;
   }
 };
 
 template <typename E, typename Handle>
-struct [[nodiscard]] AwaitOnAwaiter final : AwaitOnEvent<true, E> {
-  explicit AwaitOnAwaiter(E& e, Handle caller) noexcept : AwaitOnEvent<true, E>{1} {
-    this->job = &caller.core;
-    this->executor = &e;
+class [[nodiscard]] AwaitOnAwaiter final {
+ public:
+  explicit AwaitOnAwaiter(E& e, Handle caller) noexcept : _executor{e}, _caller{caller} {
   }
 
   constexpr bool await_ready() const noexcept {
@@ -72,18 +54,21 @@ struct [[nodiscard]] AwaitOnAwaiter final : AwaitOnEvent<true, E> {
 
   template <typename Promise>
   YACLIB_INLINE void await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-    auto& core = handle.promise();
-    core._executor = this->executor;
-    Handle caller_handle{*this->job};
-    this->job = &core;
-
-    if (!caller_handle.SetCallback(*this)) {
-      this->executor->Submit(core);
+    auto& promise = handle.promise();
+    promise._executor = &_executor;
+    promise.resume = &Promise::template OnSubmit<E>;
+    if (!_caller.SetCallback(promise)) {
+      promise.resume = &Promise::OnRun;
+      _executor.Submit(promise);
     }
   }
 
   constexpr void await_resume() const noexcept {
   }
+
+ private:
+  E& _executor;
+  Handle _caller;
 };
 
 template <typename E, typename Event>

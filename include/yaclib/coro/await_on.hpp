@@ -17,7 +17,7 @@ template <typename E, typename... Waited, typename = std::enable_if_t<(... && is
 YACLIB_INLINE auto AwaitOn(E& e, Waited&... waited) noexcept {
   using namespace detail;
   static constexpr auto kSharedCount = kCount<SharedHandle, typename Waited::Handle...>;
-  using CoreEvent = AwaitOnEvent<false, E>;
+  using CoreEvent = AwaitOnEvent<E>;
   using Event = std::conditional_t<kSharedCount == 0, CoreEvent, StaticSharedEvent<CoreEvent, kSharedCount>>;
   YACLIB_ASSERT(... && waited.Valid());
   return MultiAwaitOnAwaiter<E, Event>{e, waited.GetHandle()...};
@@ -30,7 +30,7 @@ YACLIB_INLINE auto AwaitOn(E& e, It begin, std::size_t count) noexcept {
   using namespace detail;
   using Value = typename std::iterator_traits<It>::value_type;
   static constexpr auto kShared = std::is_same_v<typename Value::Handle, SharedHandle>;
-  using CoreEvent = AwaitOnEvent<false, E>;
+  using CoreEvent = AwaitOnEvent<E>;
   using Event = std::conditional_t<kShared, DynamicSharedEvent<CoreEvent>, CoreEvent>;
   return MultiAwaitOnAwaiter<E, Event>{e, begin, count};
 }

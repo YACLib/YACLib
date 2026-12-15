@@ -34,14 +34,12 @@ class SharedPromise final {
       _core->Store(std::forward<Args>(args)...);
     }
 
-    auto released = _core.Release();
-    // The result will always be null
-    std::ignore = released->template SetResult<false>();
+    _core.Release()->SetResult();
   }
 
   ~SharedPromise() {
     if (Valid()) {
-      std::move(*this).Set(StopTag{});
+      SetStop();
     }
   }
 
@@ -56,6 +54,10 @@ class SharedPromise final {
   }
 
  private:
+  YACLIB_NOINLINE void SetStop() noexcept {
+    std::move(*this).Set(StopTag{});
+  }
+
   detail::SharedCorePtr<V, T> _core;
 };
 

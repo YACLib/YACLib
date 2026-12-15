@@ -29,7 +29,7 @@ struct Probe {
 // Mirrors Core's base layout (ResultCore with the result union + FuncCore with the functor
 // storage union), so the empty functor contribution matches what the real compiler produces
 struct ProbeResultCore {
-  void* stub[4];
+  void* stub[5];
   union {
     char result[16];
   };
@@ -75,7 +75,7 @@ TEST(Result, VectorSizeof) {
 TEST(BaseCore, Sizeof) {
   using Core = yaclib::detail::BaseCore;
 #if YACLIB_FAULT != 2 || YACLIB_FUTEX == 0
-  static_assert(sizeof(void*) == sizeof(int) || sizeof(Core) == sizeof(void*) * 4);
+  static_assert(sizeof(void*) == sizeof(int) || sizeof(Core) == sizeof(void*) * 5);
 #endif
   std::cout << "sizeof(yaclib::detail::BaseCore): " << sizeof(Core) << std::endl;
 }
@@ -90,7 +90,7 @@ TEST(Core, EmptySizeof) {
   auto* unique = yaclib::detail::MakeCore<UniqueCoreT, void, yaclib::DefaultTrait>([] {
     kek();
   });
-  constexpr auto kResultUnion = std::max(sizeof(yaclib::Result<>), sizeof(yaclib::detail::Callback));
+  constexpr auto kResultUnion = std::max(sizeof(yaclib::Result<>), sizeof(void*));
   static_assert(sizeof(void*) == sizeof(int) || sizeof(*unique) == (sizeof(yaclib::detail::BaseCore) +  //
                                                                     kResultUnion +                      //
                                                                     kZeroCaptureLambdaSizeof +          //
@@ -119,7 +119,7 @@ TEST(Core, Sizeof) {
 
   static constexpr auto UniqueCoreT = CoreType::Run | CoreType::ToUnique | CoreType::Call;
   auto* unique = yaclib::detail::MakeCore<UniqueCoreT, void, yaclib::DefaultTrait>(kek);
-  constexpr auto kResultUnion = std::max(sizeof(yaclib::Result<>), sizeof(yaclib::detail::Callback));
+  constexpr auto kResultUnion = std::max(sizeof(yaclib::Result<>), sizeof(void*));
   static_assert(sizeof(void*) == sizeof(int) || sizeof(*unique) == (sizeof(yaclib::detail::BaseCore) +  //
                                                                     kResultUnion +                      //
                                                                     sizeof(&kek) +                      //

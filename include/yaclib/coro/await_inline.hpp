@@ -10,7 +10,8 @@ namespace yaclib {
 template <typename Waited, typename = std::enable_if_t<is_waitable_v<Waited>>>
 YACLIB_INLINE auto AwaitInline(Waited& waited) noexcept {
   YACLIB_ASSERT(waited.Valid());
-  return detail::AwaitAwaiter<typename Waited::Handle, false>{waited.GetHandle()};
+  static constexpr bool kShared = std::is_same_v<typename Waited::Handle, detail::SharedHandle>;
+  return detail::CoreAwaiter<false, kShared, detail::BaseCore>{&waited.GetHandle().core};
 }
 
 template <typename... Waited, typename = std::enable_if_t<(... && is_waitable_v<Waited>)>>

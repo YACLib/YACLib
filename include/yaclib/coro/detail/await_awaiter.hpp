@@ -1,181 +1,137 @@
 #pragma once
 
-#include <yaclib/algo/detail/inline_core.hpp>
 #include <yaclib/algo/detail/shared_event.hpp>
 #include <yaclib/async/future.hpp>
 #include <yaclib/coro/coro.hpp>
+#include <yaclib/coro/detail/promise_type.hpp>
 #include <yaclib/lazy/task.hpp>
 #include <yaclib/util/detail/atomic_counter.hpp>
 #include <yaclib/util/type_traits.hpp>
 
 namespace yaclib::detail {
 
-struct [[nodiscard]] TransferAwaiter final {
-  explicit TransferAwaiter(BaseCore& caller) noexcept : _caller{caller} {
-  }
+template <bool Lazy, bool Shared, typename Core>
+class [[nodiscard]] CoreAwaiter final {
+  static constexpr bool kResult = !std::is_same_v<Core, BaseCore>;
+  using CorePtr = std::conditional_t<kResult, IntrusivePtr<Core>, Core*>;
 
-  constexpr bool await_ready() const noexcept {
-    return false;
-  }
-
-  template <typename Promise>
-  YACLIB_INLINE auto await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-    _caller.StoreCallback(handle.promise());
-    auto* next = MoveToCaller(&_caller.core);
-#if YACLIB_SYMMETRIC_TRANSFER != 0
-    return next->Next(handle.promise());
-#else
-    return Loop(&handle.promise(), next);
-#endif
-  }
-
-  constexpr void await_resume() const noexcept {
-  }
-
- private:
-  UniqueHandle _caller;
-};
-
-template <typename V, typename T>
-struct [[nodiscard]] TransferSingleAwaiter final {
-  explicit TransferSingleAwaiter(UniqueCorePtr<V, T>&& result) noexcept : _result{std::move(result)} {
-    YACLIB_ASSERT(_result != nullptr);
-  }
-
-  constexpr bool await_ready() const noexcept {
-    return false;
-  }
-
-  template <typename Promise>
-  YACLIB_INLINE auto await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-    _result->StoreCallback(handle.promise());
-    auto* next = MoveToCaller(_result.Get());
-#if YACLIB_SYMMETRIC_TRANSFER != 0
-    return next->Next(handle.promise());
-#else
-    return Loop(&handle.promise(), next);
-#endif
-  }
-
-  auto await_resume() {
-    return T::Get(std::move(_result->Get()));
-  }
-
- private:
-  UniqueCorePtr<V, T> _result;
-};
-
-template <typename Handle>
-struct AwaitAwaiterBase {
-  explicit AwaitAwaiterBase(Handle caller) noexcept : _core{&caller.core} {
+ public:
+  template <typename Ptr>
+  explicit CoreAwaiter(Ptr&& core) noexcept : _core{std::forward<Ptr>(core)} {
+    YACLIB_ASSERT(_core != nullptr);
   }
 
   YACLIB_INLINE bool await_ready() const noexcept {
-    return _core->Ready();
+    if constexpr (Lazy) {
+      return false;
+    } else {
+      return _core->Ready();
+    }
+  }
+
+  template <typename Promise>
+  YACLIB_INLINE auto await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
+    auto& promise = handle.promise();
+    auto& core = *_core;
+    if constexpr (Lazy) {
+      promise.resume = &Promise::template OnResult<false>;
+      UniqueHandle{core}.StoreCallback(promise);
+      auto& head = *MoveToCaller(&core);
+      promise.template TransferExecutorTo<false>(head);
+      auto* next = Run(&head, nullptr);
+#if YACLIB_SYMMETRIC_TRANSFER != 0
+      return Transfer(next);
+#else
+      Continue(next);
+#endif
+    } else {
+      promise.resume = &Promise::template OnResult<Shared>;
+      if (std::conditional_t<Shared, SharedHandle, UniqueHandle>{core}.SetCallback(promise)) {
+        return true;
+      }
+      promise.resume = &Promise::OnRun;
+      return false;
+    }
+  }
+
+  YACLIB_INLINE auto await_resume() noexcept(!kResult) {
+    if constexpr (kResult) {
+      using T = typename Core::Trait;
+      if constexpr (Shared) {
+        return T::Get(std::as_const(_core->Get()));
+      } else {
+        return T::Get(std::move(_core->Get()));
+      }
+    }
+  }
+
+ private:
+  CorePtr _core;
+};
+
+template <typename Handle>
+class [[nodiscard]] StickyAwaiter final {
+ public:
+  explicit StickyAwaiter(Handle caller) noexcept : _caller{caller} {
+  }
+
+  YACLIB_INLINE bool await_ready() const noexcept {
+    return _caller.core.Ready();
+  }
+
+  template <typename Promise>
+  YACLIB_INLINE bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
+    auto& promise = handle.promise();
+    promise.resume = &Promise::template OnSubmit<IExecutor>;
+    if (_caller.SetCallback(promise)) {
+      return true;
+    }
+    promise.resume = &Promise::OnRun;
+    return false;
   }
 
   constexpr void await_resume() const noexcept {
   }
 
- protected:
-  // caller core before await_suspend, callee core after
-  BaseCore* _core;
-};
-
-template <typename Handle, bool Sticky>
-struct [[nodiscard]] AwaitAwaiter;
-
-template <typename Handle>
-struct [[nodiscard]] AwaitAwaiter<Handle, false> final : public AwaitAwaiterBase<Handle> {
-  using AwaitAwaiterBase<Handle>::AwaitAwaiterBase;
-
-  template <typename Promise>
-  YACLIB_INLINE bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-    return Handle{*this->_core}.SetCallback(handle.promise());
-  }
-};
-
-template <typename Handle>
-struct [[nodiscard]] AwaitAwaiter<Handle, true> final : public AwaitAwaiterBase<Handle>, public InlineCore {
-  using AwaitAwaiterBase<Handle>::AwaitAwaiterBase;
-
-  template <typename Promise>
-  YACLIB_INLINE bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-    auto caller_handle = Handle{*this->_core};
-    this->_core = &handle.promise();
-    return caller_handle.SetCallback(*this);
-  }
-
-  void Call() noexcept final {
-    this->_core->_executor->Submit(*this->_core);
-  }
-
-  [[nodiscard]] InlineCore* Here(InlineCore& caller) noexcept final {
-    Call();
-    return nullptr;
-  }
-  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept final {
-    Call();
-    return nullptr;
-  }
-
-#if YACLIB_SYMMETRIC_TRANSFER != 0
-  [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& caller) noexcept final {
-    Call();
-    return Noop<true>();
-  }
-#endif
+ private:
+  Handle _caller;
 };
 
 template <bool Sticky>
-class AwaitEvent : public InlineCore, public AtomicCounter<NopeBase, NopeDeleter> {
+class AwaitEvent : public Resumable, public AtomicCounter<NopeBase, NopeDeleter> {
  public:
-  using AtomicCounter<NopeBase, NopeDeleter>::AtomicCounter;
+  explicit AwaitEvent(std::size_t count) noexcept : Resumable{&OnResult}, AtomicCounter<NopeBase, NopeDeleter>{count} {
+  }
 
   static constexpr auto kShared = false;
 
-  AwaitEvent& GetCall() noexcept {
+  Resumable& GetCall() noexcept {
     return *this;
   }
 
- private:
-  template <bool SymmetricTransfer, bool Shared>
-  [[nodiscard]] YACLIB_INLINE auto Impl(InlineCore& caller) noexcept {
+  template <bool Shared>
+  [[nodiscard]] Resumable* Done(BaseCore& caller) noexcept {
     if (!this->SubEqual(1)) {
-      return Noop<SymmetricTransfer>();
+      return nullptr;
     }
+    auto& promise = static_cast<BaseCore&>(*next);
     if constexpr (Sticky) {
-      auto* curr = static_cast<BaseCore*>(next);
-      curr->_executor->Submit(*curr);
-      return Noop<SymmetricTransfer>();
-    } else if constexpr (SymmetricTransfer) {
-      return Step<true>(caller, *static_cast<InlineCore*>(next));
+      promise._executor->Submit(promise);
+      return nullptr;
     } else {
-      auto& promise = *static_cast<InlineCore*>(next);
-      [[maybe_unused]] InlineCore* curr;
-      if constexpr (Shared) {
-        curr = promise.HereShared(caller);
-      } else {
-        curr = promise.Here(caller);
-      }
-      YACLIB_ASSERT(curr == nullptr);
-      return Noop<false>();
+      caller.TransferExecutorTo<Shared>(promise);
+      return &promise;
     }
   }
 
- public:
-  [[nodiscard]] InlineCore* Here(InlineCore& caller) noexcept final {
-    return Impl<false, false>(caller);
+ private:
+  static void* OnResult(Resumable* self, Resumable* from) {
+    auto* next = static_cast<AwaitEvent&>(*self).template Done<false>(static_cast<BaseCore&>(*from));
+    if (next != nullptr) {
+      YACLIB_WAKE(next, self);
+    }
+    return nullptr;
   }
-  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept final {
-    return Impl<false, true>(caller);
-  }
-
-#if YACLIB_SYMMETRIC_TRANSFER != 0
-  [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& caller) noexcept final {
-    return Impl<true, false>(caller);
-  }
-#endif
 };
 
 template <typename Event>
@@ -205,58 +161,6 @@ class MultiAwaitAwaiter final : public Event {
 
   constexpr void await_resume() const noexcept {
   }
-};
-
-template <bool Shared, typename V, typename T>
-class AwaitSingleAwaiter;
-
-template <typename V, typename T>
-class [[nodiscard]] AwaitSingleAwaiter<false, V, T> final {
- public:
-  explicit AwaitSingleAwaiter(UniqueCorePtr<V, T>&& result) noexcept : _result{std::move(result)} {
-    YACLIB_ASSERT(_result != nullptr);
-  }
-
-  YACLIB_INLINE bool await_ready() const noexcept {
-    return _result->Ready();
-  }
-
-  template <typename Promise>
-  YACLIB_INLINE bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-    return _result->SetCallback(handle.promise());
-  }
-
-  auto await_resume() {
-    return T::Get(std::move(_result->Get()));
-  }
-
- private:
-  UniqueCorePtr<V, T> _result;
-};
-
-// TODO(ocelaiwo): different overloads for lvalue and rvalue
-template <typename V, typename T>
-class [[nodiscard]] AwaitSingleAwaiter<true, V, T> final {
- public:
-  explicit AwaitSingleAwaiter(SharedCorePtr<V, T> result) noexcept : _result{std::move(result)} {
-    YACLIB_ASSERT(_result != nullptr);
-  }
-
-  YACLIB_INLINE bool await_ready() const noexcept {
-    return _result->Ready();
-  }
-
-  template <typename Promise>
-  YACLIB_INLINE bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) const noexcept {
-    return _result->SetCallback(handle.promise());
-  }
-
-  auto await_resume() const {
-    return T::Get(std::as_const(_result->Get()));
-  }
-
- private:
-  SharedCorePtr<V, T> _result;
 };
 
 }  // namespace yaclib::detail

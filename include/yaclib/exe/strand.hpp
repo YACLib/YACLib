@@ -8,7 +8,6 @@
 namespace yaclib {
 
 class Strand : private Job, public IExecutor {
-  // Inheritance from two IRef's, but that's okay, because they are pure virtual
  public:
   explicit Strand(IExecutorPtr e) noexcept;
 
@@ -21,9 +20,9 @@ class Strand : private Job, public IExecutor {
   void Submit(Job& job) noexcept final;
 
  private:
-  void Call() noexcept final;
+  static void* OnRun(Resumable* self, Resumable* from);
 
-  void Drop() noexcept final;
+  static void OnDrop(Job* self) noexcept;
 
   Node* Mark() noexcept;
 

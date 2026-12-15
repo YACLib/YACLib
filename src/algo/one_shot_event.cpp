@@ -5,9 +5,9 @@ namespace {
 
 void SetImpl(yaclib_std::atomic_uintptr_t& self, std::uintptr_t value) {
   auto head = self.exchange(value, std::memory_order_acq_rel);
-  auto* job = reinterpret_cast<Job*>(head);
+  auto* job = reinterpret_cast<detail::Resumable*>(head);
   while (job != nullptr) {
-    auto* next = static_cast<Job*>(job->next);
+    auto* next = static_cast<detail::Resumable*>(job->next);
     job->Call();
     job = next;
   }
@@ -15,11 +15,11 @@ void SetImpl(yaclib_std::atomic_uintptr_t& self, std::uintptr_t value) {
 
 }  // namespace
 
-bool OneShotEvent::TryAdd(Job& job) noexcept {
+bool OneShotEvent::TryAdd(detail::Resumable& job) noexcept {
   auto head = _head.load(std::memory_order_acquire);
   auto node = reinterpret_cast<std::uintptr_t>(&job);
   while (head != OneShotEvent::kAllDone) {
-    job.next = reinterpret_cast<Job*>(head);
+    job.next = reinterpret_cast<detail::Resumable*>(head);
     if (_head.compare_exchange_weak(head, node, std::memory_order_release, std::memory_order_acquire)) {
       return true;
     }

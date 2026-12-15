@@ -16,17 +16,17 @@ struct NoRefTag final {};
  */
 template <typename T>
 class YACLIB_TRIVIAL_ABI IntrusivePtr final {
-  static_assert(std::is_base_of_v<IRef, T>, "T must be derived class of IRef");
-
  public:
   using Value = T;
 
   IntrusivePtr() noexcept;
 
+  IntrusivePtr(std::nullptr_t) noexcept;
   IntrusivePtr(T* other) noexcept;
   IntrusivePtr(IntrusivePtr&& other) noexcept;
   IntrusivePtr(const IntrusivePtr& other) noexcept;
 
+  IntrusivePtr& operator=(std::nullptr_t) noexcept;
   IntrusivePtr& operator=(T* other) noexcept;
   IntrusivePtr& operator=(IntrusivePtr&& other) noexcept;
   IntrusivePtr& operator=(const IntrusivePtr& other) noexcept;

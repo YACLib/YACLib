@@ -9,6 +9,10 @@ IntrusivePtr<T>::IntrusivePtr() noexcept : _ptr{nullptr} {
 }
 
 template <typename T>
+IntrusivePtr<T>::IntrusivePtr(std::nullptr_t) noexcept : _ptr{nullptr} {
+}
+
+template <typename T>
 IntrusivePtr<T>::IntrusivePtr(T* other) noexcept : _ptr{other} {
   if (_ptr) {
     _ptr->IncRef();
@@ -22,6 +26,12 @@ IntrusivePtr<T>::IntrusivePtr(IntrusivePtr&& other) noexcept : _ptr{other._ptr} 
 
 template <typename T>
 IntrusivePtr<T>::IntrusivePtr(const IntrusivePtr& other) noexcept : IntrusivePtr{other._ptr} {
+}
+
+template <typename T>
+IntrusivePtr<T>& IntrusivePtr<T>::operator=(std::nullptr_t) noexcept {
+  IntrusivePtr{}.Swap(*this);
+  return *this;
 }
 
 template <typename T>

@@ -2,57 +2,54 @@
 
 #include <yaclib/algo/detail/shared_core.hpp>
 #include <yaclib/algo/detail/unique_core.hpp>
+#include <yaclib/algo/detail/wake.hpp>
 #include <yaclib/coro/coro.hpp>
-#include <yaclib/util/cast.hpp>
-#include <yaclib/util/detail/atomic_counter.hpp>
-#include <yaclib/util/detail/unique_counter.hpp>
 #include <yaclib/util/intrusive_ptr.hpp>
 
 #include <exception>
 
 namespace yaclib::detail {
 
-template <typename V, typename T, bool Lazy, bool Shared>
-class PromiseType;
-
-struct DestroyAwaiter final {
-  constexpr bool await_ready() const noexcept {
-    return false;
+#if YACLIB_SYMMETRIC_TRANSFER != 0
+YACLIB_INLINE yaclib_std::coroutine_handle<> Transfer(void* coroutine) noexcept {
+  if (coroutine != nullptr) {
+    return yaclib_std::coroutine_handle<>::from_address(coroutine);
   }
-
-  template <typename Promise>
-  YACLIB_INLINE auto await_suspend(yaclib_std::coroutine_handle<Promise> handle) const noexcept {
-    auto& promise = handle.promise();
-#if YACLIB_FINAL_SUSPEND_TRANSFER != 0
-    return promise.template SetResult<true>();
-#elif YACLIB_SYMMETRIC_TRANSFER != 0
-    return promise.template SetResult<true>().resume();
-#else
-    return Loop(&promise, promise.template SetResult<false>());
+  return yaclib_std::noop_coroutine();
+}
 #endif
-  }
 
-  constexpr void await_resume() const noexcept {
-  }
-};
-
-template <bool Lazy, bool Shared>
-struct PromiseTypeDeleter final {
-  template <typename V, typename T>
-  static void Delete(ResultCore<V, T>& core) noexcept;
-};
+YACLIB_INLINE yaclib_std::coroutine_handle<> HandleOf(BaseCore& promise) noexcept {
+  return yaclib_std::coroutine_handle<>::from_address(Run(&promise, nullptr));
+}
 
 template <typename V, typename T, bool Lazy, bool Shared>
-using PromiseTypeBase = std::conditional_t<Shared, AtomicCounter<SharedCore<V, T>, PromiseTypeDeleter<Lazy, Shared>>,
-                                           OneCounter<UniqueCore<V, T>, PromiseTypeDeleter<Lazy, Shared>>>;
-
-template <typename V, typename T, bool Lazy, bool Shared>
-class PromiseType final : public PromiseTypeBase<V, T, Lazy, Shared> {
-  using Base = PromiseTypeBase<V, T, Lazy, Shared>;
+class PromiseType final : public std::conditional_t<Shared, SharedCore<V, T>, UniqueCore<V, T>> {
   static_assert(!Lazy || !Shared, "Not supported");
 
+  using Base = std::conditional_t<Shared, SharedCore<V, T>, UniqueCore<V, T>>;
+  using Handle = yaclib_std::coroutine_handle<PromiseType>;
+
  public:
-  PromiseType() noexcept : Base{Shared ? detail::kSharedRefWithFuture : 0} {
+  struct FinalAwaiter final {
+    constexpr bool await_ready() const noexcept {
+      return false;
+    }
+
+    YACLIB_INLINE auto await_suspend(Handle handle) const noexcept {
+      auto* next = handle.promise().Complete();
+#if YACLIB_FINAL_SUSPEND_TRANSFER != 0
+      return Transfer(next);
+#else
+      Continue(next);
+#endif
+    }
+
+    constexpr void await_resume() const noexcept {
+    }
+  };
+
+  PromiseType() noexcept : Base{&OnRun, &OnDrop} {
   }  // get_return_object is gonna be invoked right after ctor
 
   auto get_return_object() noexcept {
@@ -73,7 +70,7 @@ class PromiseType final : public PromiseTypeBase<V, T, Lazy, Shared> {
     }
   }
 
-  DestroyAwaiter final_suspend() noexcept {
+  FinalAwaiter final_suspend() noexcept {
     return {};
   }
 
@@ -90,71 +87,47 @@ class PromiseType final : public PromiseTypeBase<V, T, Lazy, Shared> {
     this->Store(Unit{});
   }
 
-  [[nodiscard]] auto Handle() noexcept {
-    auto handle = yaclib_std::coroutine_handle<PromiseType>::from_promise(*this);
-    YACLIB_ASSERT(handle);
-    return handle;
+  static void* OnRun(Resumable* self, Resumable* /*from*/) {
+    return Handle::from_promise(static_cast<PromiseType&>(*self)).address();
+  }
+
+  template <bool FromShared>
+  static void* OnResult(Resumable* self, Resumable* from) {
+    auto& promise = static_cast<PromiseType&>(*self);
+    static_cast<BaseCore&>(*from).template TransferExecutorTo<FromShared>(promise);
+    promise.resume = &OnRun;
+    return OnRun(self, from);
+  }
+
+  template <typename E>
+  static void* OnSubmit(Resumable* self, Resumable* /*from*/) {
+    auto& promise = static_cast<PromiseType&>(*self);
+    promise.resume = &OnRun;
+    static_cast<E&>(*promise._executor).Submit(promise);
+    return nullptr;
   }
 
  private:
-  void IncRef() noexcept final {
-    return this->Add(1);
-  }
-  std::size_t GetRef() noexcept final {
-    return this->Get(std::memory_order_acquire);
-  }
-  void DecRef() noexcept final {
-    this->Sub(1);
+  static void OnFree(Job* self) noexcept {
+    Handle::from_promise(static_cast<PromiseType&>(*self)).destroy();
   }
 
-  void Call() noexcept final {
-    auto next = Curr();
-    next.resume();
+  static constexpr Job::DestroyFn kRelease = Base::template kRelease<&OnFree>;
+
+  static void OnDrop(Job* self) noexcept {
+    auto& promise = static_cast<PromiseType&>(*self);
+    promise.destroy = kRelease;
+    promise.Store(StopTag{});
+    if (auto* next = promise.SetResult()) {
+      Wake(next, self);
+    }
   }
 
-  void Drop() noexcept final {
-    this->Store(StopTag{});
-#if YACLIB_SYMMETRIC_TRANSFER != 0
-    this->template SetResult<true>().resume();
-#else
-    Loop(this, this->template SetResult<false>());
-#endif
-  }
-
-  YACLIB_INLINE void Impl(InlineCore& caller) noexcept {
-    this->_executor = std::move(DownCast<BaseCore>(caller)._executor);
-    YACLIB_ASSERT(this->_executor != nullptr);
-  }
-  [[nodiscard]] InlineCore* Here(InlineCore& caller) noexcept final {
-    Impl(caller);
-    Call();
-    return nullptr;
-  }
-  [[nodiscard]] InlineCore* HereShared(InlineCore& caller) noexcept final {
-    this->_executor = DownCast<BaseCore>(caller)._executor;
-    Call();
-    return nullptr;
-  }
-#if YACLIB_SYMMETRIC_TRANSFER != 0
-  [[nodiscard]] yaclib_std::coroutine_handle<> Next(InlineCore& caller) noexcept final {
-    Impl(caller);
-    return Curr();
-  }
-#endif
-
-  [[nodiscard]] yaclib_std::coroutine_handle<> Curr() noexcept final {
-    auto handle = Handle();
-    YACLIB_ASSERT(!handle.done());
-    return handle;
+  [[nodiscard]] void* Complete() noexcept {
+    this->destroy = kRelease;
+    auto* next = this->SetResult();
+    return next != nullptr ? Run(next, this) : nullptr;
   }
 };
-
-template <bool Lazy, bool Shared>
-template <typename V, typename T>
-void PromiseTypeDeleter<Lazy, Shared>::Delete(ResultCore<V, T>& core) noexcept {
-  auto& promise = DownCast<PromiseType<V, T, Lazy, Shared>>(core);
-  auto handle = promise.Handle();
-  handle.destroy();
-}
 
 }  // namespace yaclib::detail

@@ -56,6 +56,20 @@ TEST(SharedMutex, Simple) {
   std::ignore = Simple().Get();
 }
 
+TEST(SharedMutex, TryLockSharedAlongsideReaders) {
+  static constexpr int kReaders = 1000;
+  yaclib::SharedMutex<> m;
+  for (int i = 0; i != kReaders; ++i) {
+    ASSERT_TRUE(m.TryLockShared());
+  }
+  EXPECT_FALSE(m.TryLock());
+  for (int i = 0; i != kReaders; ++i) {
+    m.UnlockHereShared();
+  }
+  ASSERT_TRUE(m.TryLock());
+  m.UnlockHere();
+}
+
 TEST(SharedMutex, QueuedWriters) {
   yaclib::SharedMutex<> m;
   ASSERT_TRUE(m.TryLockShared());

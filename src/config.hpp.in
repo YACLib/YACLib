@@ -86,6 +86,27 @@
 #  endif
 #endif
 
+#if defined(_MSC_VER)
+#  define YACLIB_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__)
+#  define YACLIB_NOINLINE __attribute__((__noinline__))
+#else
+#  define YACLIB_NOINLINE
+#endif
+
+#if !defined(YACLIB_TAIL_CALLS)
+#  if defined(__clang__) && defined(__has_cpp_attribute)
+#    if __has_cpp_attribute(clang::musttail)
+#      define YACLIB_TAIL_CALLS 1
+#    endif
+#  elif defined(__GNUC__) && __GNUC__ >= 15
+#    define YACLIB_TAIL_CALLS 1
+#  endif
+#endif
+#if !defined(YACLIB_TAIL_CALLS)
+#  define YACLIB_TAIL_CALLS 0
+#endif
+
 #if defined(__clang__) && defined(__has_cpp_attribute)
 #  if __has_cpp_attribute(clang::coro_await_elidable)
 #    define YACLIB_CORO_AWAIT_ELIDABLE [[clang::coro_await_elidable]]

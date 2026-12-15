@@ -6,7 +6,7 @@
 
 namespace yaclib {
 
-Strand::Strand(IExecutorPtr e) noexcept : _executor{std::move(e)} {
+Strand::Strand(IExecutorPtr e) noexcept : Job{&OnRun, &OnDrop}, _executor{std::move(e)} {
 }
 
 Strand::~Strand() noexcept {
@@ -27,13 +27,14 @@ void Strand::Submit(Job& job) noexcept {
     job.next = expected == Mark() ? nullptr : expected;
   } while (!_jobs.compare_exchange_weak(expected, &job, std::memory_order_acq_rel, std::memory_order_relaxed));
   if (expected == Mark()) {
-    static_cast<Job&>(*this).IncRef();
+    IncRef();
     _executor->Submit(*this);
   }
 }
 
-void Strand::Call() noexcept {
-  auto* node = _jobs.exchange(nullptr, std::memory_order_acquire);
+void* Strand::OnRun(Resumable* self, Resumable* /*from*/) {
+  auto& strand = static_cast<Strand&>(*self);
+  auto* node = strand._jobs.exchange(nullptr, std::memory_order_acquire);
   Node* prev = nullptr;
   do {
     auto* next = node->next;
@@ -46,22 +47,24 @@ void Strand::Call() noexcept {
     static_cast<Job*>(prev)->Call();
     prev = next;
   } while (prev != nullptr);
-  if (_jobs.load(std::memory_order_relaxed) == node &&
-      _jobs.compare_exchange_strong(node, Mark(), std::memory_order_release, std::memory_order_relaxed)) {
-    static_cast<Job&>(*this).DecRef();
+  if (strand._jobs.load(std::memory_order_relaxed) == node &&
+      strand._jobs.compare_exchange_strong(node, strand.Mark(), std::memory_order_release, std::memory_order_relaxed)) {
+    strand.DecRef();
   } else {
-    _executor->Submit(*this);
+    strand._executor->Submit(strand);
   }
+  return nullptr;
 }
 
-void Strand::Drop() noexcept {
-  auto* node = _jobs.exchange(Mark(), std::memory_order_acq_rel);
+void Strand::OnDrop(Job* self) noexcept {
+  auto& strand = static_cast<Strand&>(*self);
+  auto* node = strand._jobs.exchange(strand.Mark(), std::memory_order_acq_rel);
   do {
     auto* next = node->next;
     static_cast<Job*>(node)->Drop();
     node = next;
   } while (node != nullptr);
-  static_cast<Job&>(*this).DecRef();
+  strand.DecRef();
 }
 
 detail::Node* Strand::Mark() noexcept {
