@@ -11,19 +11,16 @@ template <typename Func>
 class UniqueJob final : public Job, public SafeCall<Func> {
  public:
   template <typename... Args>
-  explicit UniqueJob(Args&&... args) : Job{&OnRun, &OnDrop}, SafeCall<Func>{std::forward<Args>(args)...} {
+  explicit UniqueJob(Args&&... args) : Job{&Unreachable, &OnDestroy}, SafeCall<Func>{std::forward<Args>(args)...} {
   }
 
  private:
-  static void* OnRun(Resumable* self, Resumable* /*from*/) {
+  static void OnDestroy(Job* self) noexcept {
     auto* job = static_cast<UniqueJob*>(self);
-    job->SafeCall<Func>::Call();
+    if (!job->Dropped()) {
+      job->SafeCall<Func>::Call();
+    }
     delete job;
-    return nullptr;
-  }
-
-  static void OnDrop(Job* self) noexcept {
-    delete static_cast<UniqueJob*>(self);
   }
 };
 

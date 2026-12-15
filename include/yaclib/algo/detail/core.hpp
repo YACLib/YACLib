@@ -138,7 +138,6 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
       caller.IncRef();
     }
     if constexpr (IsCall(Type)) {
-      core.resume = &OnRun;
       core._executor->Submit(core);
     } else {
       auto* next = core.CallImpl(caller.template MoveOrConst<IsFromUnique(Type)>());
@@ -159,7 +158,18 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     return nullptr;
   }
 
-  static void OnDrop(Job* self) noexcept {
+  static void OnDestroy(Job* self) noexcept {
+    if (self->Dropped()) {
+      return OnDrop(self);
+    }
+    auto& core = static_cast<Core&>(*self);
+    core.destroy = kRelease;
+    if (auto* next = core.Start()) {
+      Wake(next, self);
+    }
+  }
+
+  YACLIB_NOINLINE static void OnDrop(Job* self) noexcept {
     self->destroy = kRelease;
     if (auto* next = static_cast<Core&>(*self).CallImpl(T::template MakeResult<Arg>(StopTag{}))) {
       Wake(next, self);
@@ -177,7 +187,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
   }
 
   static constexpr Resumable::ResumeFn kResume = IsRun(Type) ? &OnRun : &OnResult;
-  static constexpr Job::DestroyFn kDestroy = IsRun(Type) || IsCall(Type) ? &OnDrop : kRelease;
+  static constexpr Job::DestroyFn kDestroy = IsRun(Type) || IsCall(Type) ? &OnDestroy : kRelease;
 
   [[nodiscard]] YACLIB_INLINE Resumable* Start() noexcept {
     if constexpr (IsRun(Type)) {

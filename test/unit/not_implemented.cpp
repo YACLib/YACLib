@@ -16,17 +16,17 @@
 namespace test {
 namespace {
 
-void CheckCall() {
+void CheckResume() {
   auto [f, p] = yaclib::MakeContract();
   auto& core = *p.GetCore();
-  core.Job::Call();
+  std::ignore = core.resume(&core, nullptr);
 }
 
-TEST(Job, Call) {
+TEST(Resumable, Resume) {
 #ifndef YACLIB_LOG_DEBUG
-  CheckCall();
+  CheckResume();
 #else
-  EXPECT_FATAL_FAILURE(CheckCall(), "");
+  EXPECT_FATAL_FAILURE(CheckResume(), "");
 #endif
 }
 
