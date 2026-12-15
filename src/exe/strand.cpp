@@ -44,7 +44,8 @@ void* Strand::OnRun(Resumable* self, Resumable* /*from*/) {
     prev = next;
   } while (prev != nullptr);
   if (strand._jobs.load(std::memory_order_relaxed) != node ||
-      !strand._jobs.compare_exchange_strong(node, strand.Mark(), std::memory_order_release, std::memory_order_relaxed)) {
+      !strand._jobs.compare_exchange_strong(node, strand.Mark(), std::memory_order_release,
+                                            std::memory_order_relaxed)) {
     strand._executor.Submit(strand);
   }
   return nullptr;
