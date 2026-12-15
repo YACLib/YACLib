@@ -14,8 +14,7 @@ namespace detail {
 template <typename V = Unit, typename T = DefaultTrait, typename Func>
 YACLIB_INLINE auto Run(IExecutor& e, Func&& f) {
   auto* core = MakeRunCore<V, T, false>(std::forward<Func>(f));
-  e.IncRef();
-  core->_executor.Reset(NoRefTag{}, &e);
+  core->_executor = &e;
   e.Submit(*core);
   using ResultCoreT = typename std::remove_reference_t<decltype(*core)>::Base;
   return FutureOn{IntrusivePtr<ResultCoreT>{NoRefTag{}, core}};
@@ -24,8 +23,7 @@ YACLIB_INLINE auto Run(IExecutor& e, Func&& f) {
 template <typename V = Unit, typename T = DefaultTrait, typename Func>
 YACLIB_INLINE auto RunShared(IExecutor& e, Func&& f) {
   auto* core = MakeRunCore<V, T, true>(std::forward<Func>(f));
-  e.IncRef();
-  core->_executor.Reset(NoRefTag{}, &e);
+  core->_executor = &e;
   e.Submit(*core);
   using ResultCoreT = typename std::remove_reference_t<decltype(*core)>::Base;
   return SharedFutureOn{IntrusivePtr<ResultCoreT>{NoRefTag{}, core}};

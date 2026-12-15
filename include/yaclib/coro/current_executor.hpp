@@ -16,7 +16,7 @@ class [[nodiscard]] CurrentAwaiter final {
   template <typename Promise>
   YACLIB_INLINE auto await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
     auto& promise = handle.promise();
-    _executor = promise._executor.Get();
+    _executor = promise._executor;
     YACLIB_ASSERT(_executor != nullptr);
     if constexpr (Yield) {
       _executor->Submit(promise);

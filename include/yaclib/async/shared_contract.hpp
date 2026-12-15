@@ -24,8 +24,7 @@ template <typename V = void, typename T = DefaultTrait>
 template <typename V = void, typename T = DefaultTrait>
 [[nodiscard]] SharedContractOn<V, T> MakeSharedContractOn(IExecutor& e) {
   auto* core = new detail::SharedCore<V, T>{detail::kSharedRefWithFuture};
-  e.IncRef();
-  core->_executor.Reset(NoRefTag{}, &e);
+  core->_executor = &e;
   SharedFutureOn<V, T> future{detail::SharedCorePtr<V, T>{NoRefTag{}, core}};
   SharedPromise<V, T> promise{detail::SharedCorePtr<V, T>{NoRefTag{}, core}};
   return {std::move(future), std::move(promise)};

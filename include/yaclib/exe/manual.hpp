@@ -25,6 +25,4 @@ class ManualExecutor : public IExecutor {
   detail::List _tasks;
 };
 
-IExecutorPtr MakeManual();
-
 }  // namespace yaclib

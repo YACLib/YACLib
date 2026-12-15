@@ -1,7 +1,5 @@
 #include <yaclib/util/detail/atomic_counter.hpp>
-#include <yaclib/util/helper.hpp>
 #include <yaclib/util/intrusive_ptr.hpp>
-#include <yaclib/util/ref.hpp>
 
 #include <cstddef>
 
@@ -10,7 +8,7 @@
 namespace test {
 namespace {
 
-class Core : public yaclib::IRef {
+class Core {
  public:
   static std::size_t sInstances;
 
@@ -21,7 +19,11 @@ class Core : public yaclib::IRef {
     ++sInstances;
   }
 
-  ~Core() override {
+  virtual void IncRef() noexcept = 0;
+
+  virtual void DecRef() noexcept = 0;
+
+  virtual ~Core() {
     --sInstances;
   }
 };
@@ -31,12 +33,26 @@ std::size_t Core::sInstances = 0;
 class X : public Core {};
 class Y : public X {};
 
-using CounterX = yaclib::detail::Helper<yaclib::detail::AtomicCounter, X>;
-using CounterY = yaclib::detail::Helper<yaclib::detail::AtomicCounter, Y>;
+template <typename T>
+class Counted final : public yaclib::detail::AtomicCounter<T> {
+ public:
+  using yaclib::detail::AtomicCounter<T>::AtomicCounter;
+
+  void IncRef() noexcept final {
+    this->Add(1);
+  }
+
+  void DecRef() noexcept final {
+    this->Sub(1);
+  }
+};
+
+using CounterX = Counted<X>;
+using CounterY = Counted<Y>;
 
 template <typename T>
 auto MakeIntrusive() {
-  return yaclib::MakeShared<T>(1);
+  return yaclib::IntrusivePtr{yaclib::NoRefTag{}, new Counted<T>{1}};
 }
 
 TEST(ctor, default) {

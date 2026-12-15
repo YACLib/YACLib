@@ -184,7 +184,7 @@ tp.Wait();
 ```cpp
 yaclib::FairThreadPool cpu_tp{4};  // thread pool for cpu tasks
 yaclib::FairThreadPool io_tp{1};   // thread pool for io tasks
-auto strand = yaclib::MakeStrand(&tp);
+yaclib::Strand strand{cpu_tp};
 
 for (std::size_t i = 0; i < 100; ++i) {
   yaclib::Run(cpu_tp, [] {

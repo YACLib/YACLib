@@ -7,9 +7,18 @@
 
 namespace yaclib {
 
+/**
+ * Strand is the asynchronous analogue of a mutex
+ *
+ * It guarantees that the tasks scheduled for it will be executed strictly sequentially.
+ * Strand itself does not have its own threads, it decorates another executor and uses it to run its tasks.
+ */
 class Strand : private Job, public IExecutor {
  public:
-  explicit Strand(IExecutorPtr e) noexcept;
+  /**
+   * \param e executor to decorate
+   */
+  explicit Strand(IExecutor& e) noexcept;
 
   ~Strand() noexcept override;
 
@@ -26,18 +35,8 @@ class Strand : private Job, public IExecutor {
 
   Node* Mark() noexcept;
 
-  IExecutorPtr _executor;
+  IExecutor& _executor;
   yaclib_std::atomic<Node*> _jobs{Mark()};
 };
-
-/**
- * Strand is the asynchronous analogue of a mutex
- *
- * It guarantees that the tasks scheduled for it will be executed strictly sequentially.
- * Strand itself does not have its own threads, it decorates another executor and uses it to run its tasks.
- * \param e executor to decorate
- * \return pointer to new Strand instance
- */
-IExecutorPtr MakeStrand(IExecutorPtr e);
 
 }  // namespace yaclib

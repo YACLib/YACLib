@@ -1,12 +1,9 @@
 #include <yaclib/exe/strand.hpp>
 #include <yaclib/log.hpp>
-#include <yaclib/util/helper.hpp>
-
-#include <utility>
 
 namespace yaclib {
 
-Strand::Strand(IExecutorPtr e) noexcept : Job{&OnRun, &OnDrop}, _executor{std::move(e)} {
+Strand::Strand(IExecutor& e) noexcept : Job{&OnRun, &OnDrop}, _executor{e} {
 }
 
 Strand::~Strand() noexcept {
@@ -18,7 +15,7 @@ IExecutor::Type Strand::Tag() const noexcept {
 }
 
 bool Strand::Alive() const noexcept {
-  return _executor->Alive();
+  return _executor.Alive();
 }
 
 void Strand::Submit(Job& job) noexcept {
@@ -27,8 +24,7 @@ void Strand::Submit(Job& job) noexcept {
     job.next = expected == Mark() ? nullptr : expected;
   } while (!_jobs.compare_exchange_weak(expected, &job, std::memory_order_acq_rel, std::memory_order_relaxed));
   if (expected == Mark()) {
-    IncRef();
-    _executor->Submit(*this);
+    _executor.Submit(*this);
   }
 }
 
@@ -47,11 +43,10 @@ void* Strand::OnRun(Resumable* self, Resumable* /*from*/) {
     static_cast<Job*>(prev)->Call();
     prev = next;
   } while (prev != nullptr);
-  if (strand._jobs.load(std::memory_order_relaxed) == node &&
-      strand._jobs.compare_exchange_strong(node, strand.Mark(), std::memory_order_release, std::memory_order_relaxed)) {
-    strand.DecRef();
-  } else {
-    strand._executor->Submit(strand);
+  if (strand._jobs.load(std::memory_order_relaxed) != node ||
+      !strand._jobs.compare_exchange_strong(node, strand.Mark(), std::memory_order_release,
+                                            std::memory_order_relaxed)) {
+    strand._executor.Submit(strand);
   }
   return nullptr;
 }
@@ -64,15 +59,10 @@ void Strand::OnDrop(Job* self) noexcept {
     static_cast<Job*>(node)->Drop();
     node = next;
   } while (node != nullptr);
-  strand.DecRef();
 }
 
 detail::Node* Strand::Mark() noexcept {
   return static_cast<Node*>(this);
-}
-
-IExecutorPtr MakeStrand(IExecutorPtr e) {
-  return MakeShared<Strand>(1, std::move(e));
 }
 
 }  // namespace yaclib

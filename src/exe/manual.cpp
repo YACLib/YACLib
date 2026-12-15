@@ -1,5 +1,4 @@
 #include <yaclib/exe/manual.hpp>
-#include <yaclib/util/helper.hpp>
 
 namespace yaclib {
 
@@ -23,10 +22,6 @@ std::size_t ManualExecutor::Drain() noexcept {
     static_cast<Job&>(task).Call();
   }
   return done;
-}
-
-IExecutorPtr MakeManual() {
-  return MakeShared<ManualExecutor>(1);
 }
 
 }  // namespace yaclib

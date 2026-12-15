@@ -7,7 +7,6 @@
 #include <yaclib/exe/submit.hpp>
 #include <yaclib/runtime/fair_thread_pool.hpp>
 #include <yaclib/util/detail/node.hpp>
-#include <yaclib/util/intrusive_ptr.hpp>
 
 #include <cstddef>
 #include <iostream>
@@ -24,7 +23,7 @@ TEST(Example, Strand) {
 
   yaclib::FairThreadPool tp{4};
 
-  auto strand = MakeStrand(&tp);
+  yaclib::Strand strand{tp};
 
   std::size_t counter = 0;
 
@@ -36,7 +35,7 @@ TEST(Example, Strand) {
   for (std::size_t i = 0; i < kThreads; ++i) {
     threads.emplace_back([&]() {
       for (std::size_t j = 0; j < kIncrementsPerThread; ++j) {
-        Submit(*strand, [&] {
+        Submit(strand, [&] {
           ++counter;
         });
       }

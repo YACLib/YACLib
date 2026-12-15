@@ -32,8 +32,7 @@ template <typename V = void, typename T = DefaultTrait>
 template <typename V = void, typename T = DefaultTrait>
 [[nodiscard]] ContractOn<V, T> MakeContractOn(IExecutor& e) {
   auto* core = new detail::UniqueCore<V, T>{};
-  e.IncRef();
-  core->_executor.Reset(NoRefTag{}, &e);
+  core->_executor = &e;
   FutureOn<V, T> future{detail::UniqueCorePtr<V, T>{NoRefTag{}, core}};
   Promise<V, T> promise{detail::UniqueCorePtr<V, T>{NoRefTag{}, core}};
   return {std::move(future), std::move(promise)};

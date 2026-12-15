@@ -6,7 +6,6 @@
 #include <yaclib/config.hpp>
 #include <yaclib/exe/executor.hpp>
 #include <yaclib/fwd.hpp>
-#include <yaclib/util/helper.hpp>
 #include <yaclib/util/type_traits.hpp>
 
 namespace yaclib {

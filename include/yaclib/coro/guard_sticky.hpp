@@ -22,7 +22,7 @@ class [[nodiscard]] LockStickyAwaiter {
   template <typename Promise>
   YACLIB_INLINE bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
     auto& promise = handle.promise();
-    _executor = promise._executor.Get();
+    _executor = promise._executor;
     if (_mutex.AwaitLock(promise)) {
       return true;
     }

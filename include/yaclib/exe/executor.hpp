@@ -1,12 +1,13 @@
 #pragma once
 
 #include <yaclib/exe/job.hpp>
-#include <yaclib/util/intrusive_ptr.hpp>
 
 namespace yaclib {
 
-class IExecutor : public IRef {
+class IExecutor {
  public:
+  virtual ~IExecutor() noexcept = default;
+
   /**
    * Executor tag
    *
@@ -43,14 +44,10 @@ class IExecutor : public IRef {
   /**
    * Submit given job. This method may either Call or Drop the job
    *
-   * This method increments reference counter if task is submitted.
-   *
    * Call if executor is Alive, otherwise Drop
    * \param job job to execute
    */
   virtual void Submit(Job& job) noexcept = 0;
 };
-
-using IExecutorPtr = IntrusivePtr<IExecutor>;
 
 }  // namespace yaclib

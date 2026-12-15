@@ -124,7 +124,7 @@ TEST(AwaitEvent, StickyResumesOnItsExecutor) {
 }
 
 TEST(AwaitGroup, OneWaiter) {
-  auto manual = yaclib::MakeManual();
+  yaclib::ManualExecutor manual;
 
   yaclib::WaitGroup<> wg;
 
@@ -132,7 +132,7 @@ TEST(AwaitGroup, OneWaiter) {
   bool worker_done = false;
 
   auto waiter = [&]() -> yaclib::Future<> {
-    co_await On(*manual);
+    co_await On(manual);
 
     co_await wg;
 
@@ -144,10 +144,10 @@ TEST(AwaitGroup, OneWaiter) {
   auto future_waiter = waiter();
 
   auto worker = [&]() -> yaclib::Future<> {
-    co_await On(*manual);
+    co_await On(manual);
 
     for (std::size_t i = 0; i < 10; ++i) {
-      co_await On(*manual);
+      co_await On(manual);
     }
 
     worker_done = true;
@@ -159,14 +159,14 @@ TEST(AwaitGroup, OneWaiter) {
   wg.Add(1);
   auto future_worker = worker();
 
-  std::ignore = static_cast<yaclib::ManualExecutor&>(*manual).Drain();
+  std::ignore = manual.Drain();
 
   EXPECT_TRUE(waiter_done);
   EXPECT_TRUE(worker_done);
 }
 
 TEST(AwaitGroup, Workers) {
-  auto manual = yaclib::MakeManual();
+  yaclib::ManualExecutor manual;
 
   yaclib::WaitGroup<> wg{0};
 
@@ -178,7 +178,7 @@ TEST(AwaitGroup, Workers) {
   std::size_t workers_done = 0;
 
   auto waiter = [&]() -> yaclib::Future<> {
-    co_await On(*manual);
+    co_await On(manual);
 
     co_await wg;
     EXPECT_EQ(workers_done, kWorkers);
@@ -191,10 +191,10 @@ TEST(AwaitGroup, Workers) {
   }
 
   auto worker = [&]() -> yaclib::Future<> {
-    co_await On(*manual);
+    co_await On(manual);
 
     for (std::size_t i = 0; i < kYields; ++i) {
-      co_await On(*manual);
+      co_await On(manual);
     }
 
     ++workers_done;
@@ -208,7 +208,7 @@ TEST(AwaitGroup, Workers) {
     std::ignore = worker();
   }
 
-  std::size_t steps = static_cast<yaclib::ManualExecutor&>(*manual).Drain();
+  std::size_t steps = manual.Drain();
 
   EXPECT_EQ(workers_done, kWorkers);
   EXPECT_EQ(waiters_done, kWaiters);

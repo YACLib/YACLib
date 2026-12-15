@@ -153,7 +153,7 @@ TYPED_TEST(AsyncSuite, LockAsync) {
   // TODO(kononovk) Try to confirm problem and localize it with ifdefs
 #endif
   yaclib::Mutex<> m;
-  auto manual = yaclib::MakeManual();
+  yaclib::ManualExecutor manual;
   auto [f1, p1] = yaclib::MakeContract<bool>();
   auto [f2, p2] = yaclib::MakeContract<bool>();
 
@@ -161,39 +161,39 @@ TYPED_TEST(AsyncSuite, LockAsync) {
 
   auto coro = [&](yaclib::Future<bool>& future) -> typename TestFixture::Type {
     if constexpr (!TestFixture::kIsTask) {
-      co_await On(*manual);
+      co_await On(manual);
     }
     co_await m.Lock();
     value++;
     co_await Await(future);
     value++;
-    co_await m.UnlockOn(*manual);
+    co_await m.UnlockOn(manual);
     co_return{};
   };
   auto run_coro = [&](auto&& func, auto&& arg) {
     if constexpr (!TestFixture::kIsTask) {
       return func(arg);
     } else {
-      return func(arg).ToFuture(*manual).On(nullptr);
+      return func(arg).ToFuture(manual).On(nullptr);
     }
   };
   auto c1 = run_coro(coro, f1);
-  std::ignore = static_cast<yaclib::ManualExecutor&>(*manual).Drain();
+  std::ignore = manual.Drain();
   EXPECT_EQ(1, value);
   EXPECT_FALSE(m.TryLock());
 
   auto c2 = run_coro(coro, f2);
-  std::ignore = static_cast<yaclib::ManualExecutor&>(*manual).Drain();
+  std::ignore = manual.Drain();
   EXPECT_EQ(1, value);
   EXPECT_FALSE(m.TryLock());
 
   std::move(p1).Set(true);
-  std::ignore = static_cast<yaclib::ManualExecutor&>(*manual).Drain();
+  std::ignore = manual.Drain();
   EXPECT_EQ(3, value);
   EXPECT_FALSE(m.TryLock());
 
   std::move(p2).Set(true);
-  std::ignore = static_cast<yaclib::ManualExecutor&>(*manual).Drain();
+  std::ignore = manual.Drain();
   EXPECT_EQ(4, value);
   EXPECT_TRUE(m.TryLock());
   m.UnlockHere();
@@ -201,7 +201,7 @@ TYPED_TEST(AsyncSuite, LockAsync) {
 
 TYPED_TEST(AsyncSuite, ScopedLockAsync) {
   yaclib::Mutex<> m;
-  auto manual = yaclib::MakeManual();
+  yaclib::ManualExecutor manual;
   auto [f1, p1] = yaclib::MakeContract<bool>();
   auto [f2, p2] = yaclib::MakeContract<bool>();
 
@@ -209,7 +209,7 @@ TYPED_TEST(AsyncSuite, ScopedLockAsync) {
 
   auto coro = [&](yaclib::Future<bool>& future) -> typename TestFixture::Type {
     if constexpr (!TestFixture::kIsTask) {
-      co_await On(*manual);
+      co_await On(manual);
     }
     auto guard = co_await m.Guard();
     value++;
@@ -222,27 +222,27 @@ TYPED_TEST(AsyncSuite, ScopedLockAsync) {
     if constexpr (!TestFixture::kIsTask) {
       return func(arg);
     } else {
-      return func(arg).ToFuture(*manual).On(nullptr);
+      return func(arg).ToFuture(manual).On(nullptr);
     }
   };
 
   auto c1 = run_coro(coro, f1);
-  std::ignore = static_cast<yaclib::ManualExecutor&>(*manual).Drain();
+  std::ignore = manual.Drain();
   EXPECT_EQ(1, value);
   EXPECT_FALSE(m.TryLock());
 
   auto c2 = run_coro(coro, f2);
-  std::ignore = static_cast<yaclib::ManualExecutor&>(*manual).Drain();
+  std::ignore = manual.Drain();
   EXPECT_EQ(1, value);
   EXPECT_FALSE(m.TryLock());
 
   std::move(p1).Set(true);
-  std::ignore = static_cast<yaclib::ManualExecutor&>(*manual).Drain();
+  std::ignore = manual.Drain();
   EXPECT_EQ(3, value);
   EXPECT_FALSE(m.TryLock());
 
   std::move(p2).Set(true);
-  std::ignore = static_cast<yaclib::ManualExecutor&>(*manual).Drain();
+  std::ignore = manual.Drain();
   EXPECT_EQ(4, value);
   EXPECT_TRUE(m.TryLock());
   m.UnlockHere();

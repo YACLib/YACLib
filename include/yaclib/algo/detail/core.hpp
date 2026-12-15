@@ -127,10 +127,10 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     core._caller = &caller;
     if constexpr (IsCall(Type)) {
       if (!core._executor) {
-        caller.template TransferExecutorTo<IsFromShared(Type)>(core);
+        caller.TransferExecutorTo(core);
       }
     } else {
-      caller.template TransferExecutorTo<IsFromShared(Type)>(core);
+      caller.TransferExecutorTo(core);
     }
     if constexpr (IsFromShared(Type) && (IsCall(Type) || kAsync != AsyncType::None)) {
       // The callback can outlive all SharedFutures
@@ -293,7 +293,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
       if constexpr (is_task_v<decltype(async)>) {
         core->StoreCallback(*this);
         auto& head = *MoveToCaller(core);
-        this->template TransferExecutorTo<false>(head);
+        this->TransferExecutorTo(head);
         return &head;
       } else if (core->SetCallback(*this)) {
         return nullptr;
@@ -391,7 +391,7 @@ bool TrySetCallback(UniqueCorePtr<V, T>& core, Func&& f) {
   YACLIB_ASSERT(core);
   auto* callback = MakeCore<CoreType::Detach | CoreType::FromUnique, V, T>(std::forward<Func>(f));
   callback->StoreCallback(MakeDrop());
-  callback->_executor.Reset(NoRefTag{}, nullptr);
+  callback->_executor = nullptr;
   if (core->SetCallback(*callback)) {
     core.Release();
     return true;
@@ -417,10 +417,7 @@ auto SetCallback(FromCorePtr&& core, IExecutor* executor, Func&& f) {
   if constexpr (IsDetach(CoreT)) {
     callback->StoreCallback(MakeDrop());
   }
-  if (executor != nullptr) {
-    executor->IncRef();
-  }
-  callback->_executor.Reset(NoRefTag{}, executor);
+  callback->_executor = executor;
 
   auto* caller = [&] {
     if constexpr (Unique) {

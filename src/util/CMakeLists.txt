@@ -3,10 +3,7 @@ list(
     ${YACLIB_INCLUDE_DIR}/util/cast.hpp
     ${YACLIB_INCLUDE_DIR}/util/combinator_strategy.hpp
     ${YACLIB_INCLUDE_DIR}/util/fail_policy.hpp
-    ${YACLIB_INCLUDE_DIR}/util/func.hpp
-    ${YACLIB_INCLUDE_DIR}/util/helper.hpp
     ${YACLIB_INCLUDE_DIR}/util/intrusive_ptr.hpp
-    ${YACLIB_INCLUDE_DIR}/util/ref.hpp
     ${YACLIB_INCLUDE_DIR}/util/result.hpp
     ${YACLIB_INCLUDE_DIR}/util/type_traits.hpp
 )
@@ -22,7 +19,6 @@ list(
     ${YACLIB_INCLUDE_DIR}/util/detail/node.hpp
     ${YACLIB_INCLUDE_DIR}/util/detail/safe_call.hpp
     ${YACLIB_INCLUDE_DIR}/util/detail/set_deleter.hpp
-    ${YACLIB_INCLUDE_DIR}/util/detail/shared_func.hpp
     ${YACLIB_INCLUDE_DIR}/util/detail/type_traits_impl.hpp
     ${YACLIB_INCLUDE_DIR}/util/detail/unique_counter.hpp
 )

@@ -1,5 +1,4 @@
 #include <yaclib/runtime/fair_thread_pool.hpp>
-#include <yaclib/util/helper.hpp>
 
 namespace yaclib {
 
@@ -104,10 +103,6 @@ void FairThreadPool::Stop(std::unique_lock<yaclib_std::mutex>&& lock) noexcept {
   _jobs_count |= 1U;
   lock.unlock();
   _idle.notify_all();
-}
-
-IntrusivePtr<FairThreadPool> MakeFairThreadPool(std::uint64_t threads) {
-  return MakeShared<FairThreadPool>(1, threads);
 }
 
 }  // namespace yaclib

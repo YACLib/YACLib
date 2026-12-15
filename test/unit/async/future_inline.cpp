@@ -314,8 +314,8 @@ TYPED_TEST(AsyncSuite, Stop) {
 
 template <typename TestFixture, bool Inline>
 void ThenInlineStopped() {
-  auto manual = yaclib::MakeManual();
-  StopSource source{*manual};
+  yaclib::ManualExecutor manual;
+  StopSource source{manual};
   std::size_t ready = 0;
   auto inc = [&] {
     ++ready;
@@ -331,7 +331,7 @@ void ThenInlineStopped() {
   }();
   InlineThen<Inline>(std::move(f2), inc).Detach();
   source.Stop();
-  EXPECT_EQ(static_cast<yaclib::ManualExecutor&>(*manual).Drain(), 1);
+  EXPECT_EQ(manual.Drain(), 1);
   EXPECT_EQ(ready, 2);
 }
 

@@ -28,14 +28,14 @@ const auto kCoresCount = [] {
 }();
 
 TEST(FairThreadPool, JustWork) {
-  auto tp = yaclib::MakeFairThreadPool(kCoresCount);
+  yaclib::FairThreadPool tp{kCoresCount};
   bool ready = false;
-  Submit(*tp, [&] {
+  Submit(tp, [&] {
     ready = true;
   });
 
-  tp->Stop();
-  tp->Wait();
+  tp.Stop();
+  tp.Wait();
 
   EXPECT_TRUE(ready);
 }

@@ -8,8 +8,7 @@ namespace detail {
 template <typename V, typename T, typename Func>
 YACLIB_INLINE auto Schedule(IExecutor& e, Func&& f) {
   auto* core = MakeRunCore<V, T, false>(std::forward<Func>(f));
-  e.IncRef();
-  core->_executor.Reset(NoRefTag{}, &e);
+  core->_executor = &e;
   using ResultCoreT = typename std::remove_reference_t<decltype(*core)>::Base;
   return Task{IntrusivePtr<ResultCoreT>{NoRefTag{}, core}};
 }
