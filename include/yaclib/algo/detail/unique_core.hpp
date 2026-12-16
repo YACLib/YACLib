@@ -35,7 +35,7 @@ class UniqueCore : public ResultCore<V, T> {
   }
 
   [[nodiscard]] Resumable* SetResult() noexcept {
-    return BaseCore::SetResultImpl();
+    return BaseCore::SetResultImpl<true>();
   }
 };
 

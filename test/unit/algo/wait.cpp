@@ -8,6 +8,7 @@
 #include <yaclib/async/wait.hpp>
 #include <yaclib/async/wait_for.hpp>
 #include <yaclib/async/wait_until.hpp>
+#include <yaclib/exe/manual.hpp>
 #include <yaclib/exe/submit.hpp>
 #include <yaclib/runtime/fair_thread_pool.hpp>
 #include <yaclib/util/detail/mutex_event.hpp>
@@ -135,6 +136,41 @@ TEST(WaitFor, OneFutureCompletesAtTimeout) {
   sCompleteAtTimeout.clear();
   std::move(p2).Set();
   EXPECT_TRUE(f2.Ready());
+}
+
+TEST(WaitFor, TimedOutFutureKeepsItsExecutor) {
+  yaclib::ManualExecutor e;
+  auto f = yaclib::Run(e, [] {
+    return 1;
+  });
+  EXPECT_FALSE(yaclib::WaitFor(0ns, f));
+  auto g = std::move(f).Then([](int x) {
+    return x + 1;
+  });
+  EXPECT_EQ(e.Drain(), std::size_t{2});
+  EXPECT_EQ(std::move(g).Get().Ok(), 2);
+}
+
+TEST(WaitFor, WaitsAgainWithoutNewCore) {
+  auto [f, p] = yaclib::MakeContract<int>();
+  EXPECT_FALSE(yaclib::WaitFor(0ns, f));
+  auto* core = f.GetCore().Get();
+  EXPECT_FALSE(yaclib::WaitFor(0ns, f));
+  EXPECT_FALSE(yaclib::WaitUntil(yaclib_std::chrono::steady_clock::now(), f));
+  EXPECT_EQ(f.GetCore().Get(), core);
+  std::move(p).Set(42);
+  EXPECT_TRUE(yaclib::WaitFor(0ns, f));
+  EXPECT_EQ(std::move(f).Get().Ok(), 42);
+}
+
+TEST(WaitFor, DropAfterTimeout) {
+  yaclib::Promise<int> p;
+  {
+    auto [f, contract_promise] = yaclib::MakeContract<int>();
+    p = std::move(contract_promise);
+    EXPECT_FALSE(yaclib::WaitFor(0ns, f));
+  }
+  std::move(p).Set(1);
 }
 
 TEST(WaitUntil, JustWorks) {
