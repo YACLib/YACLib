@@ -100,9 +100,9 @@ struct CombinatorCallback final : detail::Resumable {
   }
 
  private:
-  static void* OnResult(Resumable* self, Resumable* from) {
+  static detail::Continuation OnResult(Resumable* self, Resumable* from) {
     static_cast<CombinatorCallback&>(*self).Impl(static_cast<Core&>(*from));
-    return nullptr;
+    return detail::Continuation();
   }
 
   YACLIB_INLINE void Impl(Core& core) {
@@ -164,11 +164,11 @@ struct SingleCombinator : detail::Resumable {
   Strategy st;
 
  private:
-  static void* OnResult(Resumable* self, Resumable* from) {
+  static detail::Continuation OnResult(Resumable* self, Resumable* from) {
     auto& combinator = static_cast<SingleCombinator&>(*self);
     Consume<0>(combinator.st, static_cast<Core&>(*from));
     Release(combinator);
-    return nullptr;
+    return detail::Continuation();
   }
 
   void SetCore(Core& core, std::size_t i) {

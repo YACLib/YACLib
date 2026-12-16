@@ -2,6 +2,8 @@
 
 #include <yaclib/config.hpp>
 
+#include <new>
+
 #if YACLIB_CORO == 2
 #  include <coroutine>
 
@@ -35,6 +37,19 @@ using std::experimental::noop_coroutine;
 #else
 #  error "Don't have coroutine header"
 #endif
+
+namespace yaclib::detail {
+
+template <typename Promise>
+YACLIB_INLINE auto& CoreOf(yaclib_std::coroutine_handle<Promise> handle) noexcept {
+#if YACLIB_FRAME_CORE != 0
+  return *std::launder(reinterpret_cast<typename Promise::Core*>(handle.address()));
+#else
+  return handle.promise();
+#endif
+}
+
+}  // namespace yaclib::detail
 
 #if YACLIB_SYMMETRIC_TRANSFER != 0
 #  define YACLIB_TRANSFER(handle)                                                                                      \

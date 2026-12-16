@@ -157,7 +157,7 @@ class [[nodiscard]] UnlockAwaiter final {
 
   template <typename Promise>
   YACLIB_INLINE auto await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-    return _mutex.AwaitUnlock(handle.promise());
+    return _mutex.AwaitUnlock(CoreOf(handle));
   }
 
   constexpr void await_resume() noexcept {
@@ -179,7 +179,7 @@ class [[nodiscard]] UnlockOnAwaiter final {
 
   template <typename Promise>
   YACLIB_INLINE auto await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-    return _mutex.AwaitUnlockOn(handle.promise(), _executor);
+    return _mutex.AwaitUnlockOn(CoreOf(handle), _executor);
   }
 
   constexpr void await_resume() noexcept {

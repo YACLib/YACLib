@@ -24,9 +24,9 @@ class [[nodiscard]] LockAwaiter {
   template <typename Promise>
   YACLIB_INLINE bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
     if constexpr (Shared) {
-      return _mutex.AwaitLockShared(handle.promise());
+      return _mutex.AwaitLockShared(CoreOf(handle));
     } else {
-      return _mutex.AwaitLock(handle.promise());
+      return _mutex.AwaitLock(CoreOf(handle));
     }
   }
 

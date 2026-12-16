@@ -41,7 +41,7 @@ class PromiseCore : public std::conditional_t<Shared, SharedCore<V, T>, UniqueCo
     }
   }
 
-  static void* OnRun(Resumable* self, Resumable* /*from*/) {
+  static Continuation OnRun(Resumable* self, Resumable* /*from*/) {
     auto& core = static_cast<PromiseCore&>(*self);
     core.destroy = kRelease;
     PromiseT promise{CorePtrT{NoRefTag{}, &core}};
@@ -59,7 +59,7 @@ class PromiseCore : public std::conditional_t<Shared, SharedCore<V, T>, UniqueCo
         YACLIB_WARN(true, "Your exception will be ignored, you probably move promise too early");
       }
     }
-    return nullptr;
+    return Continuation();
   }
 };
 

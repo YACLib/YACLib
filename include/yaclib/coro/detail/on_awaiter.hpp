@@ -21,9 +21,9 @@ class [[nodiscard]] OnAwaiter final {
 
   template <typename Promise>
   YACLIB_INLINE void await_suspend(yaclib_std::coroutine_handle<Promise> handle) const noexcept {
-    auto& promise = handle.promise();
-    promise._executor = &_executor;
-    _executor.Submit(promise);
+    auto& core = CoreOf(handle);
+    core._executor = &_executor;
+    _executor.Submit(core);
   }
 
   constexpr void await_resume() const noexcept {

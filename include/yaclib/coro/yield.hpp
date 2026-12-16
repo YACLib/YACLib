@@ -14,9 +14,9 @@ class [[nodiscard]] Yield final {
 
   template <typename Promise>
   YACLIB_INLINE void await_suspend(yaclib_std::coroutine_handle<Promise> handle) const noexcept {
-    auto& promise = handle.promise();
-    YACLIB_ASSERT(promise._executor != nullptr);
-    promise._executor->Submit(promise);
+    auto& core = CoreOf(handle);
+    YACLIB_ASSERT(core._executor != nullptr);
+    core._executor->Submit(core);
   }
 
   constexpr void await_resume() const noexcept {

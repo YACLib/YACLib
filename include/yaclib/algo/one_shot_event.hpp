@@ -1,5 +1,6 @@
 #pragma once
 
+#include <yaclib/algo/detail/base_core.hpp>
 #include <yaclib/exe/executor.hpp>
 #include <yaclib/exe/job.hpp>
 #include <yaclib/util/detail/atomic_counter.hpp>
@@ -82,9 +83,23 @@ class OneShotEvent {
 
     template <typename Promise>
     YACLIB_INLINE bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-      return _event.TryAdd(handle.promise());
+      return _event.TryAdd(detail::CoreOf(handle));
     }
   };
+
+#  if YACLIB_FRAME_CORE != 0
+  struct SubmitJob final : detail::Resumable {
+    SubmitJob() noexcept : Resumable{&OnResult} {
+    }
+
+    static void OnResult(Resumable* self, Resumable* /*from*/) {
+      auto& core = *static_cast<SubmitJob&>(*self).core;
+      core._executor->Submit(core);
+    }
+
+    detail::BaseCore* core = nullptr;
+  };
+#  endif
 
   class [[nodiscard]] StickyAwaiter final : public BaseAwaiter {
    public:
@@ -96,6 +111,10 @@ class OneShotEvent {
 
     template <typename Promise>
     YACLIB_INLINE bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
+#  if YACLIB_FRAME_CORE != 0
+      _job.core = &detail::CoreOf(handle);
+      return _event.TryAdd(_job);
+#  else
       auto& promise = handle.promise();
       promise.resume = &Promise::template OnSubmit<IExecutor>;
       if (_event.TryAdd(promise)) {
@@ -103,7 +122,13 @@ class OneShotEvent {
       }
       promise.resume = &Promise::OnRun;
       return false;
+#  endif
     }
+
+#  if YACLIB_FRAME_CORE != 0
+   private:
+    SubmitJob _job;
+#  endif
   };
 
   class [[nodiscard]] OnAwaiter final : public BaseAwaiter {
@@ -117,6 +142,14 @@ class OneShotEvent {
 
     template <typename Promise>
     YACLIB_INLINE void await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
+#  if YACLIB_FRAME_CORE != 0
+      auto& core = detail::CoreOf(handle);
+      core._executor = &_executor;
+      _job.core = &core;
+      if (!_event.TryAdd(_job)) {
+        _executor.Submit(core);
+      }
+#  else
       auto& promise = handle.promise();
       promise._executor = &_executor;
       promise.resume = &Promise::template OnSubmit<IExecutor>;
@@ -124,10 +157,14 @@ class OneShotEvent {
         promise.resume = &Promise::OnRun;
         _executor.Submit(promise);
       }
+#  endif
     }
 
    private:
     IExecutor& _executor;
+#  if YACLIB_FRAME_CORE != 0
+    SubmitJob _job;
+#  endif
   };
 
  public:
@@ -207,9 +244,9 @@ class OneShotEvent {
     }
 
    private:
-    static void* OnSet(Resumable* self, Resumable* /*from*/) {
+    static detail::Continuation OnSet(Resumable* self, Resumable* /*from*/) {
       static_cast<Waiter&>(*self).Set();
-      return nullptr;
+      return detail::Continuation();
     }
   };
 
@@ -225,12 +262,12 @@ class OneShotEvent {
     }
 
    private:
-    static void* OnSet(Resumable* self, Resumable* /*from*/) {
+    static detail::Continuation OnSet(Resumable* self, Resumable* /*from*/) {
       auto& waiter = static_cast<TimedWaiter&>(*self);
       // TODO(MBkkt) Possible optimization: call Set() only if ref count != 1?
       waiter.Set();
       waiter.DecRef();
-      return nullptr;
+      return detail::Continuation();
     }
   };
 

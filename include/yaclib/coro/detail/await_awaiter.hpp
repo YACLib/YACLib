@@ -31,19 +31,40 @@ class [[nodiscard]] CoreAwaiter final {
 
   template <typename Promise>
   YACLIB_INLINE auto await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-    auto& promise = handle.promise();
     auto& core = *_core;
+#if YACLIB_FRAME_CORE != 0
+    auto& self = CoreOf(handle);
+    if constexpr (Lazy) {
+      _self = &self;
+      UniqueHandle{core}.StoreCallback(self);
+      auto& head = *MoveToCaller(&core);
+      self.TransferExecutorTo(head);
+#  if YACLIB_SYMMETRIC_TRANSFER != 0
+      return HandleOf(head);
+#  else
+      Wake(&head, nullptr);
+#  endif
+    } else {
+      _self = &self;
+      if (std::conditional_t<Shared, SharedHandle, UniqueHandle>{core}.SetCallback(self)) {
+        return true;
+      }
+      _self = nullptr;
+      return false;
+    }
+#else
+    auto& promise = handle.promise();
     if constexpr (Lazy) {
       promise.resume = &Promise::OnResult;
       UniqueHandle{core}.StoreCallback(promise);
       auto& head = *MoveToCaller(&core);
       promise.TransferExecutorTo(head);
       auto* next = Run(&head, nullptr);
-#if YACLIB_SYMMETRIC_TRANSFER != 0
+#  if YACLIB_SYMMETRIC_TRANSFER != 0
       return Transfer(next);
-#else
+#  else
       Continue(next);
-#endif
+#  endif
     } else {
       promise.resume = &Promise::OnResult;
       if (std::conditional_t<Shared, SharedHandle, UniqueHandle>{core}.SetCallback(promise)) {
@@ -52,9 +73,17 @@ class [[nodiscard]] CoreAwaiter final {
       promise.resume = &Promise::OnRun;
       return false;
     }
+#endif
   }
 
   YACLIB_INLINE auto await_resume() noexcept(!kResult) {
+#if YACLIB_FRAME_CORE != 0
+    if constexpr (Lazy) {
+      _core->TransferExecutorTo(*_self);
+    } else if (_self != nullptr) {
+      _core->TransferExecutorTo(*_self);
+    }
+#endif
     if constexpr (kResult) {
       using T = typename Core::Trait;
       if constexpr (Shared) {
@@ -67,8 +96,41 @@ class [[nodiscard]] CoreAwaiter final {
 
  private:
   CorePtr _core;
+#if YACLIB_FRAME_CORE != 0
+  BaseCore* _self = nullptr;
+#endif
 };
 
+#if YACLIB_FRAME_CORE != 0
+template <typename Handle>
+class [[nodiscard]] StickyAwaiter final : public Resumable {
+ public:
+  explicit StickyAwaiter(Handle caller) noexcept : Resumable{&OnResult}, _caller{caller} {
+  }
+
+  YACLIB_INLINE bool await_ready() const noexcept {
+    return _caller.core.Ready();
+  }
+
+  template <typename Promise>
+  YACLIB_INLINE bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
+    _self = &CoreOf(handle);
+    return _caller.SetCallback(*this);
+  }
+
+  constexpr void await_resume() const noexcept {
+  }
+
+ private:
+  static void OnResult(Resumable* self, Resumable* /*from*/) {
+    auto& core = *static_cast<StickyAwaiter&>(*self)._self;
+    core._executor->Submit(core);
+  }
+
+  BaseCore* _self = nullptr;
+  Handle _caller;
+};
+#else
 template <typename Handle>
 class [[nodiscard]] StickyAwaiter final {
  public:
@@ -96,6 +158,7 @@ class [[nodiscard]] StickyAwaiter final {
  private:
   Handle _caller;
 };
+#endif
 
 template <bool Sticky>
 class AwaitEvent : public Resumable, public AtomicCounter<NopeBase, NopeDeleter> {
@@ -114,23 +177,23 @@ class AwaitEvent : public Resumable, public AtomicCounter<NopeBase, NopeDeleter>
     if (!this->SubEqual(1)) {
       return nullptr;
     }
-    auto& promise = static_cast<BaseCore&>(*next);
+    auto& core = static_cast<BaseCore&>(*next);
     if constexpr (Sticky) {
-      promise._executor->Submit(promise);
+      core._executor->Submit(core);
       return nullptr;
     } else {
-      caller.TransferExecutorTo(promise);
-      return &promise;
+      caller.TransferExecutorTo(core);
+      return &core;
     }
   }
 
  private:
-  static void* OnResult(Resumable* self, Resumable* from) {
+  static Continuation OnResult(Resumable* self, Resumable* from) {
     auto* next = static_cast<AwaitEvent&>(*self).template Done<false>(static_cast<BaseCore&>(*from));
     if (next != nullptr) {
       YACLIB_WAKE(next, self);
     }
-    return nullptr;
+    return Continuation();
   }
 };
 
@@ -155,7 +218,7 @@ class MultiAwaitAwaiter final : public Event {
 
   template <typename Promise>
   YACLIB_INLINE bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-    this->next = &handle.promise();
+    this->next = &CoreOf(handle);
     return !this->SubEqual(1);
   }
 

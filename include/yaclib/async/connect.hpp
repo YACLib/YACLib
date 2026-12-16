@@ -9,7 +9,7 @@ namespace yaclib {
 namespace detail {
 
 template <typename Core, typename Caller>
-void* TakeResult(Resumable* self, Resumable* from) {
+Continuation TakeResult(Resumable* self, Resumable* from) {
   auto& core = static_cast<Core&>(*self);
   auto& caller = static_cast<Caller&>(*from);
   if constexpr (std::is_same_v<Caller, UniqueCore<typename Caller::Value, typename Caller::Trait>>) {
@@ -25,7 +25,7 @@ void* TakeResult(Resumable* self, Resumable* from) {
   if (auto* next = core.SetResult()) {
     YACLIB_WAKE(next, self);
   }
-  return nullptr;
+  return Continuation();
 }
 
 template <typename Core, typename Caller>

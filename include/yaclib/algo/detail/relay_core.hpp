@@ -20,7 +20,7 @@ class RelayCore final : public UniqueCore<V, T> {
     return core.resume == &OnResult;
   }
 
-  static void* OnResult(Resumable* self, Resumable* from) {
+  static Continuation OnResult(Resumable* self, Resumable* from) {
     auto& relay = static_cast<RelayCore&>(*self);
     auto& caller = static_cast<Base&>(*from);
     caller.TransferExecutorTo(relay);
@@ -29,7 +29,7 @@ class RelayCore final : public UniqueCore<V, T> {
     if (auto* next = relay.template SetResultImpl<false>()) {
       YACLIB_WAKE(next, self);
     }
-    return nullptr;
+    return Continuation();
   }
 };
 
@@ -40,7 +40,7 @@ UniqueHandle TimedHandle(UniqueCorePtr<V, T>& core) noexcept {
     auto* caller = core.Release();
     core.Reset(NoRefTag{}, relay);
     if (!caller->SetCallback(*relay)) {
-      Wake(relay, caller);
+      WakeCallback(relay, caller);
     }
   }
   return UniqueHandle{*core};

@@ -22,9 +22,9 @@ struct CallCallback : Resumable {
   }
 
  private:
-  static void* OnResult(Resumable* self, Resumable* from) {
+  static Continuation OnResult(Resumable* self, Resumable* from) {
     std::ignore = static_cast<CallCallback&>(*self).template Done<false>(static_cast<BaseCore&>(*from));
-    return nullptr;
+    return Continuation();
   }
 };
 
@@ -38,10 +38,10 @@ struct DropCallback : Resumable {
   }
 
  private:
-  static void* OnResult(Resumable* self, Resumable* from) {
+  static Continuation OnResult(Resumable* self, Resumable* from) {
     static_cast<BaseCore&>(*from).DecRef();
     static_cast<Derived&>(static_cast<DropCallback&>(*self)).Sub(1);
-    return nullptr;
+    return Continuation();
   }
 };
 

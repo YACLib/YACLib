@@ -20,12 +20,12 @@ struct EventHelperCallback final : Resumable {
   Event* event;
 
  private:
-  static void* OnResult(Resumable* self, Resumable* from) {
+  static Continuation OnResult(Resumable* self, Resumable* from) {
     auto* next = static_cast<EventHelperCallback&>(*self).event->template Done<true>(static_cast<BaseCore&>(*from));
     if (next != nullptr) {
       YACLIB_WAKE(next, self);
     }
-    return nullptr;
+    return Continuation();
   }
 };
 

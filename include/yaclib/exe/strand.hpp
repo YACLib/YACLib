@@ -29,7 +29,7 @@ class Strand : private Job, public IExecutor {
   void Submit(Job& job) noexcept final;
 
  private:
-  static void* OnRun(Resumable* self, Resumable* from);
+  static detail::Continuation OnRun(Resumable* self, Resumable* from);
 
   static void OnDrop(Job* self) noexcept;
 

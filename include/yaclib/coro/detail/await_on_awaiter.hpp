@@ -36,12 +36,47 @@ class AwaitOnEvent : public Resumable, public AtomicCounter<NopeBase, NopeDelete
   E* executor{nullptr};
 
  private:
-  static void* OnResult(Resumable* self, Resumable* from) {
+  static Continuation OnResult(Resumable* self, Resumable* from) {
     std::ignore = static_cast<AwaitOnEvent&>(*self).template Done<false>(static_cast<BaseCore&>(*from));
-    return nullptr;
+    return Continuation();
   }
 };
 
+#if YACLIB_FRAME_CORE != 0
+template <typename E, typename Handle>
+class [[nodiscard]] AwaitOnAwaiter final : public Resumable {
+ public:
+  explicit AwaitOnAwaiter(E& e, Handle caller) noexcept : Resumable{&OnResult}, _executor{e}, _caller{caller} {
+  }
+
+  constexpr bool await_ready() const noexcept {
+    return false;
+  }
+
+  template <typename Promise>
+  YACLIB_INLINE void await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
+    auto& core = CoreOf(handle);
+    core._executor = &_executor;
+    _self = &core;
+    if (!_caller.SetCallback(*this)) {
+      _executor.Submit(core);
+    }
+  }
+
+  constexpr void await_resume() const noexcept {
+  }
+
+ private:
+  static void OnResult(Resumable* self, Resumable* /*from*/) {
+    auto& awaiter = static_cast<AwaitOnAwaiter&>(*self);
+    awaiter._executor.Submit(*awaiter._self);
+  }
+
+  E& _executor;
+  BaseCore* _self = nullptr;
+  Handle _caller;
+};
+#else
 template <typename E, typename Handle>
 class [[nodiscard]] AwaitOnAwaiter final {
  public:
@@ -70,6 +105,7 @@ class [[nodiscard]] AwaitOnAwaiter final {
   E& _executor;
   Handle _caller;
 };
+#endif
 
 template <typename E, typename Event>
 class [[nodiscard]] MultiAwaitOnAwaiter final : public Event {
@@ -94,7 +130,7 @@ class [[nodiscard]] MultiAwaitOnAwaiter final : public Event {
 
   template <typename Promise>
   YACLIB_INLINE void await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-    auto& core = handle.promise();
+    auto& core = CoreOf(handle);
     core._executor = this->executor;
     this->job = &core;
 
