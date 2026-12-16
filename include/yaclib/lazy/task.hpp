@@ -122,6 +122,7 @@ class YACLIB_TRIVIAL_ABI YACLIB_CORO_AWAIT_ELIDABLE Task final {
   }
 
   Result Get() && noexcept {
+    // TODO(MBkkt) make it better: we can remove concurrent atomic changes from here
     return std::move(*this).ToFuture().Get();
   }
 
