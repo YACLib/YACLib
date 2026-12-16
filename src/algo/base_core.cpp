@@ -33,10 +33,21 @@ template bool BaseCore::SetCallbackImpl<true>(Resumable&) noexcept;
   return _callback.compare_exchange_strong(expected, kEmpty, std::memory_order_relaxed);
 }
 
+template <bool Final>
 [[nodiscard]] Resumable* BaseCore::SetResultImpl() noexcept {
+  if constexpr (Final) {
+    if (const auto waiter = _callback.load(std::memory_order_acquire); waiter != kEmpty) {
+      YACLIB_ASSERT(waiter != kResult);
+      _callback.store(kResult, std::memory_order_release);
+      return reinterpret_cast<Resumable*>(waiter);
+    }
+  }
   const auto expected = _callback.exchange(kResult, std::memory_order_acq_rel);
   YACLIB_ASSERT(expected != kResult);
   return reinterpret_cast<Resumable*>(expected);
 }
+
+template Resumable* BaseCore::SetResultImpl<false>() noexcept;
+template Resumable* BaseCore::SetResultImpl<true>() noexcept;
 
 }  // namespace yaclib::detail

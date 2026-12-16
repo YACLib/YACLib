@@ -24,7 +24,7 @@ class NoResultCore : public BaseCore {
   }
 
   [[nodiscard]] Resumable* SetResult() noexcept {
-    return BaseCore::SetResultImpl();
+    return BaseCore::SetResultImpl<true>();
   }
 
   BaseCore* _caller;

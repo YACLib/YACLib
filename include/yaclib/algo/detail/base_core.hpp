@@ -56,6 +56,7 @@ class BaseCore : public Job {
 
   [[nodiscard]] bool ResetImpl(Resumable& waiter) noexcept;
 
+  template <bool Final>
   [[nodiscard]] Resumable* SetResultImpl() noexcept;
 
   yaclib_std::atomic_uintptr_t _callback;

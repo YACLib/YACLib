@@ -1,6 +1,7 @@
 #pragma once
 
 #include <yaclib/algo/detail/base_core.hpp>
+#include <yaclib/algo/detail/relay_core.hpp>
 #include <yaclib/algo/detail/wait_event.hpp>
 #include <yaclib/util/detail/atomic_counter.hpp>
 #include <yaclib/util/detail/default_event.hpp>
@@ -87,6 +88,15 @@ bool WaitCore(const Timeout& timeout, Handles... handles) noexcept {
   return WaitRange(event, timeout, range, sizeof...(handles));
 }
 
+template <typename Timeout, typename Waited>
+auto HandleOf(Waited& waited) noexcept {
+  if constexpr (std::is_same_v<Timeout, NoTimeoutTag>) {
+    return waited.GetHandle();
+  } else {
+    return TimedHandle(waited.GetCore());
+  }
+}
+
 template <typename Event, typename Timeout, typename Iterator>
 bool WaitIterator(const Timeout& timeout, Iterator it, std::size_t count) noexcept {
   static_assert(is_waitable_v<typename std::iterator_traits<Iterator>::value_type>,
@@ -101,7 +111,7 @@ bool WaitIterator(const Timeout& timeout, Iterator it, std::size_t count) noexce
   // dynamic allocation in most common cases
   if (count == 1) {
     YACLIB_ASSERT(it->Valid());
-    return WaitCore<Event>(timeout, it->GetHandle());
+    return WaitCore<Event>(timeout, HandleOf<Timeout>(*it));
   }
 
   auto range = [&](auto&& func) noexcept {
@@ -109,7 +119,7 @@ bool WaitIterator(const Timeout& timeout, Iterator it, std::size_t count) noexce
     std::conditional_t<std::is_same_v<Timeout, NoTimeoutTag>, Iterator&, Iterator> range_it = it;
     for (std::size_t i = 0; i != count; ++i) {
       YACLIB_ASSERT(range_it->Valid());
-      wait_count += static_cast<std::size_t>(func(range_it->GetHandle()));
+      wait_count += static_cast<std::size_t>(func(HandleOf<Timeout>(*range_it)));
       ++range_it;
     }
     return wait_count;

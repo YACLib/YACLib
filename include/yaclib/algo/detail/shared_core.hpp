@@ -80,7 +80,7 @@ class SharedCore : public ResultCore<V, T> {
 
   Resumable* SetResult() noexcept {
     std::size_t refs = 3;
-    if (auto* head = BaseCore::SetResultImpl()) {
+    if (auto* head = BaseCore::SetResultImpl<false>()) {
       while (auto* next = static_cast<Resumable*>(head->next)) {
         Wake(head, this);
         head = next;
