@@ -21,9 +21,9 @@ class [[nodiscard]] LockStickyAwaiter {
 
   template <typename Promise>
   YACLIB_INLINE bool await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
-    auto& promise = handle.promise();
-    _executor = promise._executor;
-    if (_mutex.AwaitLock(promise)) {
+    auto& core = CoreOf(handle);
+    _executor = core._executor;
+    if (_mutex.AwaitLock(core)) {
       return true;
     }
     _executor = nullptr;
@@ -55,7 +55,7 @@ class [[nodiscard]] UnlockStickyAwaiter {
   template <typename Promise>
   YACLIB_INLINE auto await_suspend(yaclib_std::coroutine_handle<Promise> handle) noexcept {
     YACLIB_ASSERT(_executor != nullptr);
-    return _mutex.AwaitUnlockOn(handle.promise(), *_executor);
+    return _mutex.AwaitUnlockOn(CoreOf(handle), *_executor);
   }
 
   constexpr void await_resume() noexcept {

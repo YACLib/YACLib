@@ -27,14 +27,14 @@ class ReadyCore : public UniqueCore<V, T> {
   }
 
  private:
-  static void* OnRun(Resumable* self, Resumable* /*from*/) {
+  static Continuation OnRun(Resumable* self, Resumable* /*from*/) {
     auto& core = static_cast<ReadyCore&>(*self);
     core.destroy = &BaseCore::Free<ReadyCore>;
     auto* next = core.SetResult();
     if (next != nullptr) {
       YACLIB_WAKE(next, self);
     }
-    return nullptr;
+    return Continuation();
   }
 
   static void OnDrop(Job* self) noexcept {

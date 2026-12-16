@@ -15,11 +15,11 @@ class UniqueJob final : public Job, public SafeCall<Func> {
   }
 
  private:
-  static void* OnRun(Resumable* self, Resumable* /*from*/) {
+  static Continuation OnRun(Resumable* self, Resumable* /*from*/) {
     auto* job = static_cast<UniqueJob*>(self);
     job->SafeCall<Func>::Call();
     delete job;
-    return nullptr;
+    return Continuation();
   }
 
   static void OnDrop(Job* self) noexcept {

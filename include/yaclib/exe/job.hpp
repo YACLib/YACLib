@@ -4,22 +4,31 @@
 #include <yaclib/log.hpp>
 #include <yaclib/util/detail/node.hpp>
 
-#if YACLIB_CORO != 0
+#if YACLIB_CORO != 0 && YACLIB_FRAME_CORE == 0
 #  include <yaclib/coro/coro.hpp>
 #endif
 
 namespace yaclib {
 namespace detail {
 
+#if YACLIB_FRAME_CORE != 0
+using Continuation = void;
+#else
+using Continuation = void*;
+#endif
+
 template <typename Self>
 struct ResumeHeader {
-  using ResumeFn = void* (*)(Self* self, Self* from);
+  using ResumeFn = Continuation (*)(Self* self, Self* from);
 
   ResumeFn resume;
 };
 
 /**
- * Something a core wakes: resume runs it and returns the coroutine to continue with, or nullptr
+ * Something a core wakes: resume runs it, from is who woke it
+ *
+ * With YACLIB_FRAME_CORE a coroutine frame starts with its resume function, so a frame is resumed the same way.
+ * Otherwise resume returns the coroutine to continue with, or nullptr.
  */
 class Resumable : public ResumeHeader<Resumable>, public Node {
  public:
@@ -28,6 +37,14 @@ class Resumable : public ResumeHeader<Resumable>, public Node {
 
   void Call() noexcept;
 };
+
+template <typename T>
+YACLIB_INLINE T* Launder(T* pointer) noexcept {
+#if YACLIB_FRAME_CORE != 0
+  asm("" : "+r"(pointer));
+#endif
+  return pointer;
+}
 
 }  // namespace detail
 
@@ -50,14 +67,15 @@ class Job : public detail::Resumable {
 
 namespace detail {
 
+#if YACLIB_FRAME_CORE == 0
 YACLIB_INLINE void* Loop(Resumable* job, void* next) noexcept {
-#if YACLIB_TAIL_CALLS == 0
+#  if YACLIB_TAIL_CALLS == 0
   while (next == job) {
     auto* from = job;
     job = static_cast<Resumable*>(job->next);
     next = job->resume(job, from);
   }
-#endif
+#  endif
   return next;
 }
 
@@ -66,20 +84,26 @@ YACLIB_INLINE void* Run(Resumable* job, Resumable* from) noexcept {
 }
 
 YACLIB_INLINE void Continue([[maybe_unused]] void* coroutine) noexcept {
-#if YACLIB_CORO != 0
+#  if YACLIB_CORO != 0
   if (coroutine != nullptr) {
     yaclib_std::coroutine_handle<>::from_address(coroutine).resume();
   }
-#endif
+#  endif
 }
+#endif
 
-inline void* Unreachable(Resumable* /*self*/, Resumable* /*from*/) noexcept {
+inline Continuation Unreachable(Resumable* /*self*/, Resumable* /*from*/) noexcept {
   YACLIB_PURE_VIRTUAL();
-  return nullptr;
+  return Continuation();
 }
 
 inline void Resumable::Call() noexcept {
+#if YACLIB_FRAME_CORE != 0
+  auto* self = Launder(this);
+  self->resume(self, nullptr);
+#else
   Continue(Run(this, nullptr));
+#endif
 }
 
 }  // namespace detail

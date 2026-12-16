@@ -28,7 +28,7 @@ void Strand::Submit(Job& job) noexcept {
   }
 }
 
-void* Strand::OnRun(Resumable* self, Resumable* /*from*/) {
+detail::Continuation Strand::OnRun(Resumable* self, Resumable* /*from*/) {
   auto& strand = static_cast<Strand&>(*self);
   auto* node = strand._jobs.exchange(nullptr, std::memory_order_acquire);
   Node* prev = nullptr;
@@ -48,7 +48,7 @@ void* Strand::OnRun(Resumable* self, Resumable* /*from*/) {
                                             std::memory_order_relaxed)) {
     strand._executor.Submit(strand);
   }
-  return nullptr;
+  return detail::Continuation();
 }
 
 void Strand::OnDrop(Job* self) noexcept {

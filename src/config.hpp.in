@@ -156,6 +156,15 @@
 #  define YACLIB_FINAL_SUSPEND_TRANSFER 0
 #endif
 
+#if !defined(YACLIB_FRAME_CORE)
+#  if YACLIB_CORO != 0 && YACLIB_TAIL_CALLS != 0 && (defined(__clang__) || defined(__GNUC__)) &&                      \
+    (defined(__x86_64__) || defined(__aarch64__))
+#    define YACLIB_FRAME_CORE 1
+#  else
+#    define YACLIB_FRAME_CORE 0
+#  endif
+#endif
+
 #if defined(__has_cpp_attribute)
 #  define YACLIB_HAS_ATTRIBUTE(attr) __has_cpp_attribute(attr)
 #else

@@ -121,7 +121,7 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
  private:
   static constexpr Job::DestroyFn kRelease = Base::template kRelease<&BaseCore::Free<Core>>;
 
-  static void* OnResult(Resumable* self, Resumable* from) {
+  static Continuation OnResult(Resumable* self, Resumable* from) {
     auto& core = static_cast<Core&>(*self);
     auto& caller = static_cast<Caller&>(*from);
     core._caller = &caller;
@@ -146,17 +146,17 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
         YACLIB_WAKE(next, self);
       }
     }
-    return nullptr;
+    return Continuation();
   }
 
-  static void* OnRun(Resumable* self, Resumable* /*from*/) {
+  static Continuation OnRun(Resumable* self, Resumable* /*from*/) {
     auto& core = static_cast<Core&>(*self);
     core.destroy = kRelease;
     auto* next = core.Start();
     if (next != nullptr) {
       YACLIB_WAKE(next, self);
     }
-    return nullptr;
+    return Continuation();
   }
 
   static void OnDrop(Job* self) noexcept {
@@ -166,14 +166,14 @@ class Core : public ResultCoreT<Type, Ret, T>, public FuncCore<Func> {
     }
   }
 
-  static void* OnAsync(Resumable* self, [[maybe_unused]] Resumable* from) {
+  static Continuation OnAsync(Resumable* self, [[maybe_unused]] Resumable* from) {
     auto& core = static_cast<Core&>(*self);
     YACLIB_ASSERT(from == core._caller);
     auto* next = core.AsyncDone();
     if (next != nullptr) {
       YACLIB_WAKE(next, self);
     }
-    return nullptr;
+    return Continuation();
   }
 
   static constexpr Resumable::ResumeFn kResume = IsRun(Type) ? &OnRun : &OnResult;
@@ -429,7 +429,7 @@ auto SetCallback(FromCorePtr&& core, IExecutor* executor, Func&& f) {
 
   if constexpr (!IsLazy(CoreT)) {
     if (!caller->SetCallback(*callback)) {
-      Wake(callback, caller);
+      WakeCallback(callback, caller);
     }
   }
 
