@@ -14,24 +14,26 @@ namespace yaclib::detail {
 
 #if YACLIB_FRAME_CORE != 0
 
+YACLIB_INLINE void SetFrameResume(Resumable& frame, Resumable::ResumeFn resume) noexcept {
+  std::memcpy(&frame.resume, &resume, sizeof(resume));
+}
+
 template <typename Core>
 void SetResultThunk(Resumable* self, Resumable* /*from*/) {
+  SetFrameResume(*self, nullptr);
   if (auto* waiter = static_cast<Core&>(*self).SetResult()) {
     YACLIB_WAKE(waiter, self);
   }
 }
 
 inline void WakeThunk(Resumable* self, Resumable* /*from*/) {
+  SetFrameResume(*self, nullptr);
   auto* waiter = static_cast<Resumable*>(self->next);
   YACLIB_WAKE(waiter, self);
 }
 
 YACLIB_INLINE yaclib_std::coroutine_handle<> HandleOf(Resumable& job) noexcept {
   return yaclib_std::coroutine_handle<>::from_address(Launder(&job));
-}
-
-YACLIB_INLINE void SetFrameResume(Resumable& frame, Resumable::ResumeFn resume) noexcept {
-  std::memcpy(&frame.resume, &resume, sizeof(resume));
 }
 
 template <typename V, typename T, bool Lazy, bool Shared>
