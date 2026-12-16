@@ -49,7 +49,7 @@ class PromiseType final : public std::conditional_t<Shared, SharedCore<V, T>, Un
     }
   };
 
-  PromiseType() noexcept : Base{&OnRun, &OnDrop} {
+  PromiseType() noexcept : Base{&OnRun, &OnDestroy} {
   }  // get_return_object is gonna be invoked right after ctor
 
   auto get_return_object() noexcept {
@@ -113,7 +113,14 @@ class PromiseType final : public std::conditional_t<Shared, SharedCore<V, T>, Un
 
   static constexpr Job::DestroyFn kRelease = Base::template kRelease<&OnFree>;
 
-  static void OnDrop(Job* self) noexcept {
+  static void OnDestroy(Job* self) noexcept {
+    if (self->Dropped()) {
+      return OnDrop(self);
+    }
+    Handle::from_promise(static_cast<PromiseType&>(*self)).resume();
+  }
+
+  YACLIB_NOINLINE static void OnDrop(Job* self) noexcept {
     auto& promise = static_cast<PromiseType&>(*self);
     promise.destroy = kRelease;
     promise.Store(StopTag{});

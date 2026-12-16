@@ -1,3 +1,4 @@
+#include <yaclib/algo/detail/wake.hpp>
 #include <yaclib/algo/one_shot_event.hpp>
 
 namespace yaclib {
@@ -8,7 +9,7 @@ void SetImpl(yaclib_std::atomic_uintptr_t& self, std::uintptr_t value) {
   auto* job = reinterpret_cast<detail::Resumable*>(head);
   while (job != nullptr) {
     auto* next = static_cast<detail::Resumable*>(job->next);
-    job->Call();
+    detail::Wake(job, nullptr);
     job = next;
   }
 }

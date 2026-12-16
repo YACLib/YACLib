@@ -850,6 +850,29 @@ TEST(CoroTask, CheckCoAwait) {
   EXPECT_EQ(coro().Get().Ok(), 10);
 }
 
+TEST(CoroTask, AwaitSchedule) {
+  auto coro = []() -> yaclib::Task<int> {
+    auto value = co_await yaclib::Schedule([] {
+      return 41;
+    });
+    co_return value + 1;
+  };
+  EXPECT_EQ(coro().Get().Ok(), 42);
+}
+
+TEST(CoroTask, AwaitScheduleOfFuture) {
+  auto [f, p] = yaclib::MakeContract<int>();
+  auto coro = [&]() -> yaclib::Future<int> {
+    co_return co_await yaclib::Schedule([&] {
+      return std::move(f);
+    });
+  };
+  auto result = coro();
+  EXPECT_FALSE(result.Ready());
+  std::move(p).Set(42);
+  EXPECT_EQ(std::move(result).Get().Ok(), 42);
+}
+
 TEST(CoroTask, CheckReady) {
   auto coro = [](bool wait) -> yaclib::Task<int> {
     auto coro1 = []() -> yaclib::Task<int> {

@@ -3,7 +3,7 @@
 
 namespace yaclib {
 
-Strand::Strand(IExecutor& e) noexcept : Job{&OnRun, &OnDrop}, _executor{e} {
+Strand::Strand(IExecutor& e) noexcept : Job{&detail::Unreachable, &OnDestroy}, _executor{e} {
 }
 
 Strand::~Strand() noexcept {
@@ -28,7 +28,10 @@ void Strand::Submit(Job& job) noexcept {
   }
 }
 
-void* Strand::OnRun(Resumable* self, Resumable* /*from*/) {
+void Strand::OnDestroy(Job* self) noexcept {
+  if (self->Dropped()) {
+    return OnDrop(self);
+  }
   auto& strand = static_cast<Strand&>(*self);
   auto* node = strand._jobs.exchange(nullptr, std::memory_order_acquire);
   Node* prev = nullptr;
@@ -48,7 +51,6 @@ void* Strand::OnRun(Resumable* self, Resumable* /*from*/) {
                                             std::memory_order_relaxed)) {
     strand._executor.Submit(strand);
   }
-  return nullptr;
 }
 
 void Strand::OnDrop(Job* self) noexcept {

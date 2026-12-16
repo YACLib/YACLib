@@ -25,13 +25,20 @@ class PromiseCore : public std::conditional_t<Shared, SharedCore<V, T>, UniqueCo
  public:
   using Base = std::conditional_t<Shared, SharedCore<V, T>, UniqueCore<V, T>>;
 
-  explicit PromiseCore(Func&& f) : Base{&OnRun, &OnDrop}, F{std::forward<Func>(f)} {
+  explicit PromiseCore(Func&& f) : Base{&OnRun, &OnDestroy}, F{std::forward<Func>(f)} {
   }
 
  private:
   static constexpr Job::DestroyFn kRelease = Base::template kRelease<&BaseCore::Free<PromiseCore>>;
 
-  static void OnDrop(Job* self) noexcept {
+  static void OnDestroy(Job* self) noexcept {
+    if (self->Dropped()) {
+      return OnDrop(self);
+    }
+    std::ignore = OnRun(self, nullptr);
+  }
+
+  YACLIB_NOINLINE static void OnDrop(Job* self) noexcept {
     auto& core = static_cast<PromiseCore&>(*self);
     core.destroy = kRelease;
     core.Destroy();
