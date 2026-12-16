@@ -42,9 +42,9 @@ void SetFaultTickLength([[maybe_unused]] std::uint32_t ns) noexcept {
 #endif
 }
 
-void SetFaultRandomListPick([[maybe_unused]] std::uint32_t k) noexcept {
+void SetSpuriousOdds([[maybe_unused]] std::uint32_t odds) noexcept {
 #if YACLIB_FAULT == 2
-  detail::fiber::SetRandomListPick(k);
+  fault::Scheduler::SetSpuriousOdds(odds);
 #endif
 }
 
@@ -64,14 +64,6 @@ void SetHardwareConcurrency([[maybe_unused]] std::uint32_t c) noexcept {
 #if YACLIB_FAULT == 2
   detail::fiber::Thread::SetHardwareConcurrency(c);
 #endif
-}
-
-std::uint64_t GetFaultRandomCount() noexcept {
-  return detail::GetRandCount();
-}
-
-void ForwardToFaultRandomCount(std::uint64_t random_count) noexcept {
-  return detail::ForwardToRandCount(random_count);
 }
 
 std::uint32_t GetInjectorState() noexcept {

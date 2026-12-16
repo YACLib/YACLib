@@ -35,12 +35,12 @@ class AtomicWait {
 #if YACLIB_FUTEX != 0
   void wait(T old, std::memory_order) const noexcept {
     while (_value == old) {
-      const_cast<FiberQueue*>(&_queue)->Wait(NoTimeoutTag{});
+      const_cast<FiberQueue*>(&_queue)->Wait(NoTimeoutTag{}, "atomic::wait");
     }
   }
   void wait(T old, std::memory_order) const volatile noexcept {
     while (_value == old) {
-      const_cast<FiberQueue*>(&_queue)->Wait(NoTimeoutTag{});
+      const_cast<FiberQueue*>(&_queue)->Wait(NoTimeoutTag{}, "atomic::wait");
     }
   }
 

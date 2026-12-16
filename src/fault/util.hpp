@@ -13,8 +13,4 @@ std::uint32_t GetSeed();
 
 std::uint64_t GetRandNumber(std::uint64_t max);
 
-std::uint64_t GetRandCount();
-
-void ForwardToRandCount(std::uint64_t random_count);
-
 }  // namespace yaclib::detail

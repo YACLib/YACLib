@@ -4,13 +4,14 @@ namespace yaclib::detail::fiber {
 
 void Mutex::lock() {
   while (_occupied) {
-    _queue.Wait(NoTimeoutTag{});
+    _queue.Wait(NoTimeoutTag{}, "mutex::lock");
   }
   _occupied = true;
 }
 
 bool Mutex::try_lock() noexcept {
-  if (_occupied) {
+  const auto odds = fault::Scheduler::GetSpuriousOdds();
+  if (_occupied || (odds != 0 && fault::Scheduler::GetScheduler()->Decide(fault::Decision::TryFailure, odds) == 0)) {
     return false;
   }
   _occupied = true;

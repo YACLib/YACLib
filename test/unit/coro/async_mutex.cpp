@@ -30,7 +30,7 @@
 namespace test {
 namespace {
 
-TYPED_TEST(AsyncSuite, JustWorks) {
+TYPED_TEST(AsyncSuite, MutexCountsEveryCoroutine) {
   yaclib::Mutex<> m;
   yaclib::FairThreadPool tp;
 

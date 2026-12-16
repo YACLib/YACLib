@@ -74,7 +74,12 @@ class ConditionVariable {
   WaitStatus WaitImpl(std::unique_lock<yaclib::detail::fiber::Mutex>& lock, const Timeout& timeout) {
     InjectFault();
     lock.unlock();
-    auto status = _queue.Wait(timeout);
+    WaitStatus status;
+    if constexpr (std::is_same_v<Timeout, NoTimeoutTag>) {
+      status = _queue.Wait(timeout, "condition_variable::wait");
+    } else {
+      status = _queue.Wait(timeout);
+    }
     lock.lock();
     InjectFault();
     return status;

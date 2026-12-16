@@ -6,7 +6,7 @@ namespace yaclib::detail::fiber {
 
 void fiber::SharedMutex::lock() {
   while (_occupied) {
-    _exclusive_queue.Wait(NoTimeoutTag{});
+    _exclusive_queue.Wait(NoTimeoutTag{}, "shared_mutex::lock");
   }
   LockHelper();
 }
@@ -25,7 +25,7 @@ void SharedMutex::unlock() noexcept {
 
 void SharedMutex::lock_shared() {
   while (_occupied && _exclusive_mode) {
-    _shared_queue.Wait(NoTimeoutTag{});
+    _shared_queue.Wait(NoTimeoutTag{}, "shared_mutex::lock_shared");
   }
   SharedLockHelper();
 }

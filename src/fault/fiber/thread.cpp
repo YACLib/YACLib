@@ -29,8 +29,11 @@ void Thread::join() {
 
   // TODO(myannyax) allow joining from other threads
   while (_impl->GetState() != Completed) {
-    _impl->SetJoiningFiber(fault::Scheduler::Current());
+    auto* current = fault::Scheduler::Current();
+    _impl->SetJoiningFiber(current);
+    current->SetBlocking("thread::join", _impl);
     fault::Scheduler::Suspend();
+    current->SetBlocking(nullptr, nullptr);
   }
   AfterJoinOrDetach();
 }

@@ -10,28 +10,88 @@
 #  include <yaclib/fault/detail/fiber/thread.hpp>
 #endif
 
+#include <cstdint>
+#include <cstdlib>
 #include <iostream>
+#include <optional>
 #include <random>
+#include <string>
+#include <string_view>
 #include <yaclib_std/thread>
 
 #include <gtest/gtest.h>
 
 namespace test {
 
-static std::random_device rand;
-
-static std::size_t seed = rand();
-
-class MyTestListener : public ::testing::EmptyTestEventListener {
- public:
-  void OnTestStart(const testing::TestInfo& /*info*/) override {
-    std::cerr << "current random count: " << yaclib::fiber::GetFaultRandomCount() << "\n";
-  }
-  void OnTestIterationStart(const testing::UnitTest& /*unitTest*/, int /*i*/) override {
-    seed = rand();
-    std::cerr << "seed: " << test::seed << "\n";
-  }
+#if YACLIB_FAULT == 2
+struct Replay final {
+  std::string test;
+  std::uint64_t seed = 0;
 };
+
+std::optional<Replay> ReadReplay() {
+  const char* token = std::getenv("YACLIB_STD_REPLAY");
+  if (token == nullptr) {
+    return std::nullopt;
+  }
+  std::string_view view = token;
+  const auto at = view.rfind('@');
+  if (at == std::string_view::npos) {
+    std::cerr << "yaclib_std: YACLIB_STD_REPLAY must be <test>@<seed>, got " << view << "\n";
+    std::exit(EXIT_FAILURE);
+  }
+  return Replay{std::string{view.substr(0, at)}, std::stoull(std::string{view.substr(at + 1)}, nullptr, 16)};
+}
+
+std::uint64_t ReadSeed() {
+  if (const char* seed = std::getenv("YACLIB_STD_SEED"); seed != nullptr) {
+    return std::stoull(seed, nullptr, 16);
+  }
+  std::random_device device;
+  return (std::uint64_t{device()} << 32U) | device();
+}
+
+std::uint64_t Hash(std::string_view text) noexcept {
+  std::uint64_t hash = 0xCBF29CE484222325;
+  for (const auto c : text) {
+    hash = (hash ^ static_cast<unsigned char>(c)) * 0x100000001B3;
+  }
+  return hash;
+}
+
+class SimulationListener final : public ::testing::EmptyTestEventListener {
+ public:
+  SimulationListener(std::uint64_t seed, std::optional<Replay> replay) : _seed{seed}, _replay{std::move(replay)} {
+  }
+
+  void OnTestIterationStart(const testing::UnitTest& /*unit_test*/, int iteration) override {
+    _iteration_seed = yaclib::fault::Mix(_seed + static_cast<std::uint64_t>(iteration));
+  }
+
+  void OnTestStart(const testing::TestInfo& info) override {
+    auto name = std::string{info.test_suite_name()} + "." + info.name();
+    auto seed = yaclib::fault::Mix(_iteration_seed ^ Hash(name));
+    const bool replay = _replay && _replay->test == name;
+    if (replay) {
+      seed = _replay->seed;
+    }
+    yaclib::fault::Scheduler::GetScheduler()->BeginTest(name, seed, replay);
+    yaclib::SetFaultFrequency(2 + static_cast<std::uint32_t>(seed % 4));
+  }
+
+  void OnTestEnd(const testing::TestInfo& info) override {
+    if (info.result()->Failed()) {
+      std::cerr << "yaclib_std: replay with YACLIB_STD_REPLAY=" << yaclib::fault::Scheduler::GetScheduler()->Token()
+                << "\n";
+    }
+  }
+
+ private:
+  std::uint64_t _seed;
+  std::uint64_t _iteration_seed = 0;
+  std::optional<Replay> _replay;
+};
+#endif
 
 void InitLog() noexcept {
   auto assert_callback = [](std::string_view file, std::size_t line, std::string_view /*function*/,
@@ -45,7 +105,6 @@ void InitLog() noexcept {
 void InitFault() {
   yaclib::SetFaultFrequency(2 + std::random_device().operator()() % 4);
   yaclib::SetFaultSleepTime(200);
-  yaclib::fiber::SetFaultRandomListPick(10);
   yaclib::fiber::SetFaultTickLength(10);
   yaclib::fiber::SetStackSize(24);
 }
@@ -120,8 +179,13 @@ int main(int argc, char** argv) {
   testing::InitGoogleTest(&argc, argv);
   int result = 0;
 #if YACLIB_FAULT == 2
-  ::testing::UnitTest::GetInstance()->listeners().Append(new test::MyTestListener());
-  std::cerr << "seed: " << test::seed << "\n";
+  auto replay = test::ReadReplay();
+  if (replay) {
+    GTEST_FLAG_SET(filter, replay->test);
+  }
+  const auto seed = test::ReadSeed();
+  std::cerr << "yaclib_std: seed " << std::hex << seed << std::dec << ", rerun with YACLIB_STD_SEED\n";
+  ::testing::UnitTest::GetInstance()->listeners().Append(new test::SimulationListener{seed, std::move(replay)});
   yaclib::fault::Scheduler scheduler;
   yaclib::fault::Scheduler::Set(&scheduler);
   yaclib_std::thread tests([&]() {

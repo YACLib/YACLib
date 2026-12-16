@@ -5,7 +5,7 @@ namespace yaclib::detail::fiber {
 
 void RecursiveMutex::lock() {
   while (_occupied_count != 0 && _owner_id != fault::Scheduler::GetId()) {
-    _queue.Wait(NoTimeoutTag{});
+    _queue.Wait(NoTimeoutTag{}, "recursive_mutex::lock");
   }
   LockHelper();
 }
