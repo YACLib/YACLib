@@ -6,6 +6,7 @@
 #include <yaclib/coro/coro.hpp>
 #include <yaclib/util/intrusive_ptr.hpp>
 
+#include <cstring>
 #include <exception>
 #include <new>
 
@@ -27,6 +28,10 @@ inline void WakeThunk(Resumable* self, Resumable* /*from*/) {
 
 YACLIB_INLINE yaclib_std::coroutine_handle<> HandleOf(Resumable& job) noexcept {
   return yaclib_std::coroutine_handle<>::from_address(Launder(&job));
+}
+
+YACLIB_INLINE void SetFrameResume(Resumable& frame, Resumable::ResumeFn resume) noexcept {
+  std::memcpy(&frame.resume, &resume, sizeof(resume));
 }
 
 template <typename V, typename T, bool Lazy, bool Shared>
@@ -85,14 +90,14 @@ class PromiseType final {
       auto& core = CoreOf(handle);
       core.destroy = core.Release();
       if constexpr (Lazy) {
-        core.resume = &SetResultThunk<Base>;
+        SetFrameResume(core, &SetResultThunk<Base>);
         return HandleOf(core);
       } else {
         auto* waiter = core.SetResult();
         if (waiter == nullptr) {
           return yaclib_std::noop_coroutine();
         }
-        core.resume = &WakeThunk;
+        SetFrameResume(core, &WakeThunk);
         core.next = waiter;
         return HandleOf(core);
       }
