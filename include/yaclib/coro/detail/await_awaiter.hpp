@@ -45,10 +45,11 @@ class [[nodiscard]] CoreAwaiter final {
       Wake(&head, nullptr);
 #  endif
     } else {
+      _self = &self;
       if (std::conditional_t<Shared, SharedHandle, UniqueHandle>{core}.SetCallback(self)) {
-        _self = &self;
         return true;
       }
+      _self = nullptr;
       return false;
     }
 #else
